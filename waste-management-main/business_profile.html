@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}{{ biz['business'] }}{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Business profile</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>{{ biz['business'] }}
+        {% if biz['verification_status'] == 'Verified' %}
+          <span class="verified-chip lg">✓ Verified Supplier</span>
+        {% endif %}
+      </h1>
+      <p>{{ biz['role']|title }} · {{ biz['location'] }} · Member since {{ biz['created_at'][:10] }}</p>
+    </div>
+    <div class="kpi-inline">
+      <span><strong>{% if rating_info['count'] > 0 %}{{ "%.1f"|format(rating_info['avg_rating']) }} ★{% else %}—{% endif %}</strong><small>{{ rating_info['count'] }} reviews</small></span>
+      <span><strong>{{ completed_count }}</strong><small>Completed exchanges</small></span>
+    </div>
+  </div>
+</section>
+
+<section class="content-section">
+  {% if biz['bio'] or biz['website'] %}
+    <div class="card">
+      <h3>About</h3>
+      <p>{{ biz['bio'] or 'No business description added yet.' }}</p>
+      {% if biz['website'] %}
+        <p><a href="{{ biz['website'] }}" target="_blank" rel="noopener">{{ biz['website'] }}</a></p>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <h2 class="subsection-title">Active listings ({{ listings|length }})</h2>
+  <div class="listing-grid">
+    {% for item in listings %}
+      <article class="material-card compact-card">
+        <div class="material-body">
+          <div class="card-meta">
+            <span class="cat-inline">{{ item['category'] }}</span>
+            {% if item['distance_km'] is not none %}<span class="dist-inline">{{ item['distance_km'] }} km</span>{% endif %}
+          </div>
+          <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+          <p>{{ item['description']|truncate(100) }}</p>
+          <div class="material-bottom">
+            <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+            <a href="{{ url_for('listing_detail', listing_id=item['id']) }}">View →</a>
+          </div>
+        </div>
+      </article>
+    {% else %}
+      <div class="empty-state">No active listings right now.</div>
+    {% endfor %}
+  </div>
+
+  <h2 class="subsection-title">Reviews from completed exchanges ({{ reviews|length }})</h2>
+  <div class="reviews-grid">
+    {% for rev in reviews %}
+      <div class="card review-item">
+        <div class="review-head">
+          <div>
+            <b>{{ rev['reviewer_business'] }}</b>
+            <small class="muted"> · {{ rev['listing_title'] }}</small>
+          </div>
+          <span class="rating-chip">{{ '★' * rev['rating'] }}{{ '☆' * (5 - rev['rating']) }}</span>
+        </div>
+        <p>{{ rev['comment'] or 'No written comment.' }}</p>
+        <small class="muted">{{ rev['created_at'][:10] }}</small>
+      </div>
+    {% else %}
+      <div class="empty-state">No reviews yet. Reviews appear strictly after completed exchanges.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,524 @@
+{% extends "base.html" %}
+{% block title %}Order Tracking · {{ shipment['tracking_id'] }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Real-time order tracking &amp; delivery management</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>{{ shipment['tracking_id'] }}</h1>
+      <p>Order <b>{{ ex['exchange_code'] }}</b> · {{ ex['title'] }} ({{ ex['requested_quantity']|round(2) }} {{ ex['unit'] }})</p>
+    </div>
+    <div class="dash-hero-actions">
+      <span id="live-status-badge" class="track-status-pill {% if shipment['is_delivered'] %}is-delivered{% endif %}">
+        {{ shipment['current_status'] }}
+      </span>
+      <a class="btn btn-light btn-small" href="{{ url_for('exchange_detail', request_id=ex['id']) }}">← Exchange record</a>
+    </div>
+  </div>
+</section>
+
+<section class="content-section">
+  <!-- 7-Stage Visual Order Status Timeline -->
+  <div class="card">
+    <div class="track-section-head">
+      <div>
+        <h3>Order status timeline</h3>
+        <small class="muted" id="progress-label">Delivery progress: {{ shipment['progress_pct'] }}% complete</small>
+      </div>
+      <div class="track-live-meta">
+        {% if shipment['location_source'] == 'gps' and not shipment['is_delivered'] %}
+          <span class="src-badge src-gps" id="source-badge">● Live GPS</span>
+        {% elif shipment['location_source'] == 'manual' %}
+          <span class="src-badge src-manual" id="source-badge">◐ Manual update</span>
+        {% elif shipment['is_delivered'] %}
+          <span class="src-badge src-done" id="source-badge">✓ Sharing stopped (Delivered)</span>
+        {% else %}
+          <span class="src-badge src-none" id="source-badge">○ Awaiting location update</span>
+        {% endif %}
+        {% if not shipment['is_delivered'] %}
+          <label class="checkbox-inline small-check">
+            <input type="checkbox" id="auto-refresh-toggle" checked>
+            Auto-refresh (10s)
+          </label>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="track-progress-bar"><div id="track-progress-fill" class="track-progress-fill" style="width: {{ shipment['progress_pct'] }}%"></div></div>
+
+    <ol class="timeline-7" id="timeline-list">
+      {% for step in timeline %}
+        <li class="tl-step tl-{{ step['state'] }}" data-step="{{ step['status'] }}">
+          <span class="tl-dot">{{ '✓' if step['state'] == 'done' else step['step'] }}</span>
+          <div class="tl-label">
+            <b>{{ step['status'] }}</b>
+            <small class="tl-time">{{ step['timestamp'][:16] if step['timestamp'] else 'Pending' }}</small>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+  </div>
+
+  <div class="tracking-grid">
+    <!-- Left Column: Interactive Map + Delivery History -->
+    <div class="tracking-main">
+      <div class="card">
+        <div class="track-section-head">
+          <div>
+            <h3>Interactive shipment map</h3>
+            <small class="muted" id="last-update-label">
+              {% if shipment['last_location_update'] %}
+                Last location update: <b>{{ shipment['last_location_update'][:16] }}</b>
+                {% if shipment['current_location_label'] %} · {{ shipment['current_location_label'] }}{% endif %}
+              {% else %}
+                No live GPS or manual shipment coordinates recorded yet.
+              {% endif %}
+            </small>
+          </div>
+          <button type="button" class="btn btn-light btn-small" onclick="refreshTracking(true)">Refresh now</button>
+        </div>
+
+        <div id="tracking-map" class="leaflet-box"></div>
+
+        <div class="map-legend-row">
+          <span><i class="lg-dot lg-pickup"></i> Seller pickup</span>
+          <span><i class="lg-dot lg-current"></i> Current shipment</span>
+          <span><i class="lg-dot lg-delivery"></i> Buyer destination</span>
+          <span><i class="lg-line"></i> Recorded route</span>
+          <span><i class="lg-line dashed"></i> Remaining route</span>
+        </div>
+
+        <p class="muted honest-note" id="honest-gps-note">
+          {% if shipment['is_delivered'] %}
+            Order delivered{% if shipment['delivered_at'] %} on {{ shipment['delivered_at'][:16] }}{% endif %}. Live location sharing has been stopped for privacy.
+          {% elif shipment['location_source'] == 'gps' %}
+            Showing real GPS coordinates shared by an authorized sender. No movement is simulated.
+          {% elif shipment['location_source'] == 'manual' %}
+            Showing the latest manually entered checkpoint. Live GPS updates are not currently active.
+          {% else %}
+            Live GPS tracking has not started yet. Only verified pickup/delivery coordinates are plotted until a real location update is shared.
+          {% endif %}
+        </p>
+      </div>
+
+      <!-- Complete Delivery History -->
+      <div class="card">
+        <h3>Complete delivery history</h3>
+        <div class="history-list" id="history-list">
+          {% for ev in events %}
+            <div class="history-item">
+              <div class="history-dot"></div>
+              <div class="history-body">
+                <div class="history-head">
+                  <b>{{ ev['status'] }}</b>
+                  <span class="src-badge small {% if ev['source'] == 'gps' %}src-gps{% elif ev['source'] == 'manual' %}src-manual{% else %}src-none{% endif %}">{{ ev['source']|upper }}</span>
+                  <small class="muted">{{ ev['created_at'][:16] }}</small>
+                </div>
+                {% if ev['location_label'] %}<div class="history-loc">📍 {{ ev['location_label'] }}{% if ev['latitude'] is not none and ev['longitude'] is not none %} <small class="muted">({{ "%.4f"|format(ev['latitude']) }}, {{ "%.4f"|format(ev['longitude']) }})</small>{% endif %}</div>{% endif %}
+                {% if ev['note'] %}<p>{{ ev['note'] }}</p>{% endif %}
+                {% if ev['updated_by_label'] %}<small class="muted">Updated by: {{ ev['updated_by_label'] }}</small>{% endif %}
+              </div>
+            </div>
+          {% else %}
+            <p class="muted">No tracking events recorded yet.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Delivery Info + Seller / Buyer Controls -->
+    <aside class="tracking-aside">
+      <!-- Delivery Information Card -->
+      <div class="card">
+        <h3>Delivery information</h3>
+        <dl class="detail-dl compact-dl">
+          <dt>Tracking ID</dt><dd><b>{{ shipment['tracking_id'] }}</b></dd>
+          <dt>Order ID</dt><dd><b>{{ ex['exchange_code'] }}</b></dd>
+          <dt>Current status</dt><dd id="info-status"><b>{{ shipment['current_status'] }}</b></dd>
+          <dt>Est. delivery date</dt><dd id="info-eta">{{ shipment['estimated_delivery_date'] or 'Not set yet' }}</dd>
+          <dt>Pickup location</dt><dd>{{ shipment['pickup_location'] or ex['listing_location'] }}</dd>
+          <dt>Delivery location</dt><dd>{{ shipment['delivery_location'] or ex['buyer_location'] or 'Not provided' }}</dd>
+          <dt>Seller</dt>
+          <dd>
+            <b>{{ ex['supplier_business'] }}</b><br>
+            <small class="muted">{{ ex['supplier_name'] }}{% if ex['status'] in ['Accepted', 'Completed'] or is_admin %}{% if ex['supplier_phone'] %} · {{ ex['supplier_phone'] }}{% endif %}{% endif %}</small>
+          </dd>
+          <dt>Buyer</dt>
+          <dd>
+            <b>{{ ex['buyer_business'] }}</b><br>
+            <small class="muted">{{ ex['buyer_name'] }}{% if ex['status'] in ['Accepted', 'Completed'] or is_admin %}{% if ex['buyer_phone'] %} · {{ ex['buyer_phone'] }}{% endif %}{% endif %}</small>
+          </dd>
+          {% if shipment['carrier_name'] or shipment['courier_name'] %}
+            <dt>Logistics / courier</dt>
+            <dd>{{ shipment['carrier_name'] }}{% if shipment['courier_name'] %} · {{ shipment['courier_name'] }}{% endif %}{% if shipment['courier_phone'] and (ex['status'] in ['Accepted', 'Completed'] or is_admin) %}<br><small class="muted">{{ shipment['courier_phone'] }}</small>{% endif %}</dd>
+          {% endif %}
+          <dt>Latest location</dt>
+          <dd id="info-latest-loc">{{ shipment['current_location_label'] or 'Awaiting update' }}</dd>
+        </dl>
+      </div>
+
+      <!-- Seller / Admin Status & Location Controls -->
+      {% if is_supplier or is_admin %}
+        <div class="card">
+          <h3>Update shipment status</h3>
+          {% if ex['status'] == 'Pending' %}
+            <p class="muted">Accept/confirm this order on the <a href="{{ url_for('exchange_detail', request_id=ex['id']) }}">exchange page</a> before updating dispatch status.</p>
+          {% else %}
+            <form method="post" action="{{ url_for('tracking_update_status', request_id=ex['id']) }}" class="form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label>Shipment status
+                <select name="status" required>
+                  {% for st in tracking_statuses %}
+                    <option value="{{ st }}" {% if shipment['current_status'] == st %}selected{% endif %}>{{ st }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label>Current hub / location label (manual)
+                <input name="location_label" value="{{ shipment['current_location_label'] or '' }}" placeholder="e.g. Visakhapatnam Dispatch Hub">
+              </label>
+              <label>Estimated delivery date
+                <input type="date" name="estimated_delivery_date" value="{{ shipment['estimated_delivery_date'] or '' }}">
+              </label>
+              <div class="form-row-2">
+                <label>Carrier name
+                  <input name="carrier_name" value="{{ shipment['carrier_name'] or '' }}" placeholder="e.g. EcoFleet">
+                </label>
+                <label>Courier / driver name
+                  <input name="courier_name" value="{{ shipment['courier_name'] or '' }}" placeholder="Driver name">
+                </label>
+              </div>
+              <label>Courier phone (shared only after confirm)
+                <input name="courier_phone" value="{{ shipment['courier_phone'] or '' }}" placeholder="+91 …">
+              </label>
+              <label>Status update note
+                <input name="note" placeholder="e.g. Loaded and left warehouse gate 2">
+              </label>
+              <button class="btn btn-primary btn-small full" type="submit">Save status &amp; notify</button>
+            </form>
+          {% endif %}
+        </div>
+
+        <!-- Consent-Based Live GPS Location Sharing -->
+        {% if not shipment['is_delivered'] and ex['status'] != 'Pending' %}
+          <div class="card">
+            <h3>Live location sharing (consent)</h3>
+            <p class="muted" style="font-size:0.84rem;">Live GPS sharing requires explicit consent and automatically stops when the order is marked <b>Delivered</b>.</p>
+
+            {% if not shipment['location_sharing_enabled'] %}
+              <form method="post" action="{{ url_for('tracking_toggle_sharing', request_id=ex['id']) }}" class="form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="enable">
+                <label class="checkbox-inline small-check">
+                  <input type="checkbox" name="consent" value="1" required>
+                  I consent to share shipment location with the buyer until delivery.
+                </label>
+                <button class="btn btn-primary btn-small full" type="submit">Enable live location sharing</button>
+              </form>
+            {% else %}
+              <div class="sharing-active-box">
+                <span class="src-badge src-gps">● Sharing enabled</span>
+                <button type="button" class="btn btn-primary btn-small full" onclick="shareMyGpsOnce()">Share my GPS position now</button>
+                <p id="gps-feedback" class="muted" style="font-size:0.8rem; margin:0;"></p>
+              </div>
+
+              {% if driver_share_url %}
+                <div class="driver-link-box">
+                  <small class="muted"><b>Authorized delivery partner link</b> (only exposes tracking ID, material &amp; city — no private emails/phones):</small>
+                  <input type="text" readonly value="{{ driver_share_url }}" id="driver-share-url" onclick="this.select()">
+                  <div class="row-actions">
+                    <button type="button" class="btn btn-light btn-small" onclick="copyDriverLink()">Copy link</button>
+                    <form method="post" action="{{ url_for('tracking_toggle_sharing', request_id=ex['id']) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                      <input type="hidden" name="action" value="rotate">
+                      <button type="submit" class="btn btn-light btn-small">New link</button>
+                    </form>
+                  </div>
+                </div>
+              {% endif %}
+
+              <form method="post" action="{{ url_for('tracking_toggle_sharing', request_id=ex['id']) }}" style="margin-top:0.6rem;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="disable">
+                <button type="submit" class="mini-btn danger-btn full">Stop location sharing</button>
+              </form>
+            {% endif %}
+
+            <!-- Manual coordinate pin fallback -->
+            <details class="report-details" style="margin-top:0.8rem;">
+              <summary>Enter manual coordinates</summary>
+              <form class="form" onsubmit="return submitManualCoords(event)">
+                <div class="form-row-2">
+                  <label>Latitude <input type="number" step="0.000001" id="manual-lat" placeholder="17.6868" required></label>
+                  <label>Longitude <input type="number" step="0.000001" id="manual-lng" placeholder="83.2185" required></label>
+                </div>
+                <label>Checkpoint name <input id="manual-label" placeholder="e.g. NH-16 Toll Plaza"></label>
+                <button type="submit" class="btn btn-light btn-small full">Update checkpoint</button>
+              </form>
+            </details>
+          </div>
+        {% endif %}
+      {% endif %}
+
+      <!-- Pickup / Delivery Coordinates Form -->
+      <div class="card">
+        <h3>Pickup &amp; delivery pins</h3>
+        <form method="post" action="{{ url_for('tracking_update_endpoints', request_id=ex['id']) }}" class="form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% if is_buyer or is_admin %}
+            <label>Delivery location label
+              <input name="delivery_location" value="{{ shipment['delivery_location'] or '' }}" placeholder="City / industrial area">
+            </label>
+            <div class="form-row-2">
+              <label>Delivery lat <input type="number" step="0.000001" name="delivery_lat" value="{{ shipment['delivery_lat'] if shipment['delivery_lat'] is not none else '' }}"></label>
+              <label>Delivery lng <input type="number" step="0.000001" name="delivery_lng" value="{{ shipment['delivery_lng'] if shipment['delivery_lng'] is not none else '' }}"></label>
+            </div>
+          {% endif %}
+          {% if is_supplier or is_admin %}
+            <label>Pickup location label
+              <input name="pickup_location" value="{{ shipment['pickup_location'] or '' }}" placeholder="Dispatch warehouse / city">
+            </label>
+            <div class="form-row-2">
+              <label>Pickup lat <input type="number" step="0.000001" name="pickup_lat" value="{{ shipment['pickup_lat'] if shipment['pickup_lat'] is not none else '' }}"></label>
+              <label>Pickup lng <input type="number" step="0.000001" name="pickup_lng" value="{{ shipment['pickup_lng'] if shipment['pickup_lng'] is not none else '' }}"></label>
+            </div>
+          {% endif %}
+          <button type="submit" class="btn btn-light btn-small full">Save route coordinates</button>
+        </form>
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const TRACK_API_URL = {{ url_for('api_tracking_state', request_id=ex['id'])|tojson }};
+const PUSH_LOC_URL = {{ url_for('api_push_location', request_id=ex['id'])|tojson }};
+let state = {{ {
+  'current_status': shipment['current_status'],
+  'progress_pct': shipment['progress_pct'],
+  'is_delivered': shipment['is_delivered'],
+  'pickup_location': shipment['pickup_location'],
+  'pickup_lat': shipment['pickup_lat'],
+  'pickup_lng': shipment['pickup_lng'],
+  'delivery_location': shipment['delivery_location'],
+  'delivery_lat': shipment['delivery_lat'],
+  'delivery_lng': shipment['delivery_lng'],
+  'current_lat': shipment['current_lat'],
+  'current_lng': shipment['current_lng'],
+  'current_location_label': shipment['current_location_label'],
+  'last_location_update': shipment['last_location_update'],
+  'location_source': shipment['location_source'],
+  'estimated_delivery_date': shipment['estimated_delivery_date'],
+  'delivered_at': shipment['delivered_at'],
+  'timeline': timeline,
+  'route_points': route_points,
+  'events': events
+}|tojson }};
+
+const map = L.map('tracking-map').setView([17.6868, 83.2185], 10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+const layerGroup = L.layerGroup().addTo(map);
+let fittedOnce = false;
+
+function renderMap(s) {
+  layerGroup.clearLayers();
+  const bounds = [];
+
+  const pickup = (s.pickup_lat !== null && s.pickup_lng !== null) ? [s.pickup_lat, s.pickup_lng] : null;
+  const delivery = (s.delivery_lat !== null && s.delivery_lng !== null) ? [s.delivery_lat, s.delivery_lng] : null;
+  const current = (s.current_lat !== null && s.current_lng !== null) ? [s.current_lat, s.current_lng] : null;
+
+  if (pickup) {
+    L.circleMarker(pickup, { radius: 9, color: '#184d35', fillColor: '#2d8a5e', fillOpacity: 0.95, weight: 2 })
+      .bindPopup(`<b>Pickup / Dispatch</b><br>${s.pickup_location || 'Seller location'}`)
+      .addTo(layerGroup);
+    bounds.push(pickup);
+  }
+  if (delivery) {
+    L.circleMarker(delivery, { radius: 9, color: '#6b21a8', fillColor: '#9333ea', fillOpacity: 0.92, weight: 2 })
+      .bindPopup(`<b>Delivery Destination</b><br>${s.delivery_location || 'Buyer location'}`)
+      .addTo(layerGroup);
+    bounds.push(delivery);
+  }
+
+  // Traveled route polyline (real coordinates only)
+  const traveled = [];
+  if (pickup) traveled.push(pickup);
+  (s.route_points || []).forEach(p => traveled.push([p.lat, p.lng]));
+  if (current) traveled.push(current);
+  if (traveled.length >= 2) {
+    L.polyline(traveled, { color: '#184d35', weight: 4, opacity: 0.85 }).addTo(layerGroup);
+  }
+
+  // Remaining route leg (dashed)
+  const remStart = current || pickup;
+  if (remStart && delivery && !s.is_delivered) {
+    L.polyline([remStart, delivery], { color: '#1b4f8a', weight: 3, dashArray: '8, 8', opacity: 0.7 }).addTo(layerGroup);
+  }
+
+  if (current) {
+    const label = s.location_source === 'gps' ? 'Live GPS Location' : 'Latest Manual Checkpoint';
+    const timeText = s.last_location_update ? `<br><small>Updated: ${String(s.last_location_update).slice(0, 16)}</small>` : '';
+    L.circleMarker(current, { radius: 11, color: '#1b4f8a', fillColor: '#2563eb', fillOpacity: 0.95, weight: 3 })
+      .bindPopup(`<b>${label}</b><br>${s.current_location_label || ''}${timeText}`)
+      .addTo(layerGroup);
+    bounds.push(current);
+  }
+
+  if (bounds.length > 1 && !fittedOnce) {
+    map.fitBounds(bounds, { padding: [40, 40] });
+    fittedOnce = true;
+  } else if (bounds.length === 1 && !fittedOnce) {
+    map.setView(bounds[0], 12);
+    fittedOnce = true;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderState(s) {
+  renderMap(s);
+  document.getElementById('live-status-badge').textContent = s.current_status;
+  document.getElementById('live-status-badge').classList.toggle('is-delivered', !!s.is_delivered);
+  document.getElementById('info-status').innerHTML = `<b>${escapeHtml(s.current_status)}</b>`;
+  document.getElementById('info-eta').textContent = s.estimated_delivery_date || 'Not set yet';
+  document.getElementById('info-latest-loc').textContent = s.current_location_label || 'Awaiting update';
+  document.getElementById('progress-label').textContent = `Delivery progress: ${s.progress_pct}% complete`;
+  document.getElementById('track-progress-fill').style.width = `${s.progress_pct}%`;
+
+  const lastLbl = document.getElementById('last-update-label');
+  if (s.last_location_update) {
+    lastLbl.innerHTML = `Last location update: <b>${escapeHtml(String(s.last_location_update).slice(0, 16))}</b>${s.current_location_label ? ' · ' + escapeHtml(s.current_location_label) : ''}`;
+  }
+
+  const badge = document.getElementById('source-badge');
+  if (badge) {
+    if (s.is_delivered) { badge.className = 'src-badge src-done'; badge.textContent = '✓ Sharing stopped (Delivered)'; }
+    else if (s.location_source === 'gps') { badge.className = 'src-badge src-gps'; badge.textContent = '● Live GPS'; }
+    else if (s.location_source === 'manual') { badge.className = 'src-badge src-manual'; badge.textContent = '◐ Manual update'; }
+    else { badge.className = 'src-badge src-none'; badge.textContent = '○ Awaiting location update'; }
+  }
+
+  const tl = document.getElementById('timeline-list');
+  if (tl && s.timeline) {
+    tl.innerHTML = s.timeline.map(st => `
+      <li class="tl-step tl-${st.state}">
+        <span class="tl-dot">${st.state === 'done' ? '✓' : st.step}</span>
+        <div class="tl-label">
+          <b>${escapeHtml(st.status)}</b>
+          <small class="tl-time">${st.timestamp ? escapeHtml(String(st.timestamp).slice(0, 16)) : 'Pending'}</small>
+        </div>
+      </li>`).join('');
+  }
+
+  const hl = document.getElementById('history-list');
+  if (hl && s.events) {
+    hl.innerHTML = s.events.map(ev => `
+      <div class="history-item">
+        <div class="history-dot"></div>
+        <div class="history-body">
+          <div class="history-head">
+            <b>${escapeHtml(ev.status)}</b>
+            <span class="src-badge small ${ev.source === 'gps' ? 'src-gps' : (ev.source === 'manual' ? 'src-manual' : 'src-none')}">${escapeHtml((ev.source || 'system').toUpperCase())}</span>
+            <small class="muted">${escapeHtml(String(ev.created_at || '').slice(0, 16))}</small>
+          </div>
+          ${ev.location_label ? `<div class="history-loc">📍 ${escapeHtml(ev.location_label)}</div>` : ''}
+          ${ev.note ? `<p>${escapeHtml(ev.note)}</p>` : ''}
+          ${ev.updated_by_label ? `<small class="muted">Updated by: ${escapeHtml(ev.updated_by_label)}</small>` : ''}
+        </div>
+      </div>`).join('');
+  }
+}
+
+async function refreshTracking(force) {
+  if (!force && state.is_delivered) return;
+  try {
+    const res = await fetch(TRACK_API_URL, { headers: { 'X-Requested-With': 'fetch' } });
+    if (!res.ok) return;
+    const data = await res.json();
+    state = data;
+    renderState(state);
+    if (state.is_delivered && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  } catch (err) {
+    console.error('Tracking refresh failed:', err);
+  }
+}
+
+renderState(state);
+
+let pollTimer = null;
+const autoToggle = document.getElementById('auto-refresh-toggle');
+if (autoToggle && !state.is_delivered) {
+  pollTimer = setInterval(() => {
+    if (autoToggle.checked) refreshTracking(false);
+  }, 10000);
+}
+
+function shareMyGpsOnce() {
+  const fb = document.getElementById('gps-feedback');
+  if (!navigator.geolocation) {
+    if (fb) fb.textContent = 'Geolocation is not supported by this browser. Use manual coordinates instead.';
+    return;
+  }
+  if (fb) fb.textContent = 'Requesting real GPS position from your device…';
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const { latitude, longitude } = pos.coords;
+    const res = await fetch(PUSH_LOC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
+      body: JSON.stringify({ latitude, longitude, source: 'gps', location_label: `GPS fix (${latitude.toFixed(4)}, ${longitude.toFixed(4)})` })
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (fb) fb.textContent = `Shared GPS fix (${latitude.toFixed(4)}, ${longitude.toFixed(4)}).`;
+      fittedOnce = false;
+      refreshTracking(true);
+    } else if (fb) {
+      fb.textContent = data.error || 'Could not save GPS fix.';
+    }
+  }, (err) => {
+    if (fb) fb.textContent = `GPS error: ${err.message}. You can enter a manual checkpoint below.`;
+  }, { enableHighAccuracy: true, timeout: 10000 });
+}
+
+async function submitManualCoords(e) {
+  e.preventDefault();
+  const latitude = document.getElementById('manual-lat').value;
+  const longitude = document.getElementById('manual-lng').value;
+  const location_label = document.getElementById('manual-label').value;
+  const res = await fetch(PUSH_LOC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
+    body: JSON.stringify({ latitude, longitude, location_label, source: 'manual' })
+  });
+  if (res.ok) {
+    fittedOnce = false;
+    refreshTracking(true);
+  } else {
+    const d = await res.json();
+    alert(d.error || 'Could not update checkpoint.');
+  }
+  return false;
+}
+
+function copyDriverLink() {
+  const inp = document.getElementById('driver-share-url');
+  if (!inp) return;
+  inp.select();
+  navigator.clipboard?.writeText(inp.value);
+}
+</script>
+{% endblock %}

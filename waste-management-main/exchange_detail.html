@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Exchange {{ ex['exchange_code'] }}{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Exchange tracking record</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>{{ ex['exchange_code'] }}</h1>
+      <p>{{ ex['title'] }} · {{ ex['requested_quantity']|round(2) }} {{ ex['unit'] }} · {{ ex['listing_location'] }}</p>
+    </div>
+    <div class="dash-hero-actions">
+      <span class="status status-{{ ex['status']|lower }} status-lg">{{ ex['status'] }}</span>
+      <button type="button" class="btn btn-light btn-small no-print" onclick="window.print()">Print receipt</button>
+    </div>
+  </div>
+</section>
+
+<section class="content-section">
+  <!-- Progress Stepper -->
+  <div class="stepper">
+    <div class="stepper-item done"><span>1</span><b>Requested</b></div>
+    <div class="stepper-item {% if ex['status'] in ['Accepted', 'Completed'] %}done{% elif ex['status'] == 'Rejected' %}rejected{% endif %}"><span>2</span><b>{{ 'Rejected' if ex['status'] == 'Rejected' else 'Accepted' }}</b></div>
+    <div class="stepper-item {% if ex['buyer_confirmed'] and ex['supplier_confirmed'] %}done{% elif ex['buyer_confirmed'] or ex['supplier_confirmed'] %}active{% endif %}"><span>3</span><b>Dual Confirmation</b></div>
+    <div class="stepper-item {% if ex['status'] == 'Completed' %}done{% endif %}"><span>4</span><b>Completed</b></div>
+  </div>
+
+  {% if shipment_bundle %}
+    <div class="callout-card compact" style="margin-bottom:1.25rem;">
+      <div>
+        <b>Live Order Tracking · {{ shipment_bundle['shipment']['tracking_id'] }}</b>
+        <p class="muted" style="margin:0.15rem 0 0;">Current status: <b>{{ shipment_bundle['shipment']['current_status'] }}</b> ({{ shipment_bundle['shipment']['progress_pct'] }}%){% if shipment_bundle['shipment']['estimated_delivery_date'] %} · ETA {{ shipment_bundle['shipment']['estimated_delivery_date'] }}{% endif %}</p>
+      </div>
+      <a class="btn btn-primary btn-small" href="{{ url_for('order_tracking', request_id=ex['id']) }}">Open tracking map →</a>
+    </div>
+  {% endif %}
+
+  <div class="exchange-grid">
+    <div class="exchange-main">
+      <!-- Parties & Contact Info -->
+      <div class="card">
+        <h3>Exchange parties</h3>
+        <div class="party-grid">
+          <div>
+            <small class="muted">Supplier</small>
+            <b><a href="{{ url_for('business_profile', user_id=ex['supplier_id']) }}">{{ ex['supplier_business'] }}</a></b>
+            {% if ex['supplier_verified'] == 'Verified' %}<span class="verified-chip">✓ Verified</span>{% endif %}
+            <p class="muted">{{ ex['supplier_name'] }}</p>
+            {% if ex['status'] in ['Accepted', 'Completed'] or current_user['role'] == 'admin' %}
+              <p class="contact-line">Email: <a href="mailto:{{ ex['supplier_email'] }}">{{ ex['supplier_email'] }}</a></p>
+              {% if ex['supplier_phone'] %}<p class="contact-line">Phone: <a href="tel:{{ ex['supplier_phone'] }}">{{ ex['supplier_phone'] }}</a></p>{% endif %}
+            {% else %}
+              <small class="muted">Contact details unlock once the supplier accepts.</small>
+            {% endif %}
+          </div>
+          <div>
+            <small class="muted">Buyer</small>
+            <b><a href="{{ url_for('business_profile', user_id=ex['buyer_id']) }}">{{ ex['buyer_business'] }}</a></b>
+            <p class="muted">{{ ex['buyer_name'] }}</p>
+            {% if ex['status'] in ['Accepted', 'Completed'] or current_user['role'] == 'admin' %}
+              <p class="contact-line">Email: <a href="mailto:{{ ex['buyer_email'] }}">{{ ex['buyer_email'] }}</a></p>
+              {% if ex['buyer_phone'] %}<p class="contact-line">Phone: <a href="tel:{{ ex['buyer_phone'] }}">{{ ex['buyer_phone'] }}</a></p>{% endif %}
+            {% else %}
+              <small class="muted">Contact details unlock once accepted.</small>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Collection & Status Coordination -->
+      <div class="card">
+        <h3>Collection coordination &amp; confirmation</h3>
+        <div class="confirm-status-row">
+          <div class="confirm-pill {% if ex['supplier_confirmed'] %}done{% endif %}">
+            {{ '✓ Supplier confirmed' if ex['supplier_confirmed'] else '○ Waiting for supplier confirmation' }}
+          </div>
+          <div class="confirm-pill {% if ex['buyer_confirmed'] %}done{% endif %}">
+            {{ '✓ Buyer confirmed' if ex['buyer_confirmed'] else '○ Waiting for buyer confirmation' }}
+          </div>
+        </div>
+
+        <dl class="detail-dl">
+          <dt>Requested message</dt><dd>{{ ex['message'] or '—' }}</dd>
+          <dt>Scheduled pickup date</dt><dd>{{ ex['pickup_date'] or 'Not set yet' }}</dd>
+          <dt>Buyer collection notes</dt><dd>{{ ex['collection_notes'] or '—' }}</dd>
+          <dt>Supplier instructions</dt><dd>{{ ex['supplier_notes'] or '—' }}</dd>
+          <dt>Created</dt><dd>{{ ex['created_at'][:16] }}</dd>
+          {% if ex['completed_at'] %}<dt>Completed</dt><dd>{{ ex['completed_at'][:16] }}</dd>{% endif %}
+        </dl>
+
+        {% if ex['status'] == 'Pending' and (is_supplier or current_user['role'] == 'admin') %}
+          <form method="post" action="{{ url_for('update_request', request_id=ex['id'], action='accept') }}" class="form no-print">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Pickup instructions (optional)
+              <input name="supplier_notes" placeholder="Warehouse gate, loading hours, contact person…">
+            </label>
+            <div class="row-actions">
+              <button class="btn btn-primary btn-small" type="submit">Accept request</button>
+              <button class="btn btn-light btn-small" type="submit" formaction="{{ url_for('update_request', request_id=ex['id'], action='reject') }}">Reject</button>
+            </div>
+          </form>
+        {% elif ex['status'] == 'Accepted' %}
+          <form method="post" action="{{ url_for('update_request', request_id=ex['id'], action='update_notes') }}" class="form no-print">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-row-2">
+              <label>Pickup date
+                <input type="date" name="pickup_date" value="{{ ex['pickup_date'] or '' }}">
+              </label>
+              {% if is_buyer %}
+                <label>Your collection notes
+                  <input name="collection_notes" value="{{ ex['collection_notes'] or '' }}" placeholder="Vehicle details, arrival window…">
+                </label>
+              {% else %}
+                <label>Supplier instructions
+                  <input name="supplier_notes" value="{{ ex['supplier_notes'] or '' }}" placeholder="Gate / dock / contact notes…">
+                </label>
+              {% endif %}
+            </div>
+            <button class="btn btn-light btn-small" type="submit">Save pickup details</button>
+          </form>
+
+          {% if (is_buyer and not ex['buyer_confirmed']) or (is_supplier and not ex['supplier_confirmed']) or current_user['role'] == 'admin' %}
+            <form method="post" action="{{ url_for('update_request', request_id=ex['id'], action='complete') }}" class="confirm-cta no-print">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn btn-primary" type="submit">✓ Confirm exchange completed</button>
+              <small class="muted">Stock is deducted automatically once both buyer and supplier confirm.</small>
+            </form>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      <!-- Rating & Review (only after completion) -->
+      {% if ex['status'] == 'Completed' %}
+        <div class="card">
+          <h3>Ratings &amp; feedback</h3>
+          {% if not my_review and (is_buyer or is_supplier) %}
+            <form method="post" action="{{ url_for('submit_review', request_id=ex['id']) }}" class="form no-print">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <label>Rate the {{ 'supplier' if is_buyer else 'buyer' }}
+                <select name="rating" required>
+                  <option value="">Choose rating</option>
+                  <option value="5">5 – Excellent</option>
+                  <option value="4">4 – Good</option>
+                  <option value="3">3 – Satisfactory</option>
+                  <option value="2">2 – Needs improvement</option>
+                  <option value="1">1 – Poor</option>
+                </select>
+              </label>
+              <label>Feedback comment
+                <textarea name="comment" rows="3" placeholder="Comment on material quality, accuracy, communication, and timeliness…"></textarea>
+              </label>
+              <button class="btn btn-primary btn-small" type="submit">Publish review</button>
+            </form>
+          {% endif %}
+          {% for rev in all_reviews %}
+            <div class="review-item">
+              <div class="review-head">
+                <b>{{ rev['reviewer_business'] }}</b>
+                <span class="rating-chip">{{ '★' * rev['rating'] }}{{ '☆' * (5 - rev['rating']) }}</span>
+              </div>
+              <p>{{ rev['comment'] or 'No written comment.' }}</p>
+            </div>
+          {% else %}
+            <p class="muted">No reviews submitted for this exchange yet.</p>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- QR Identification Card -->
+    <aside class="exchange-aside">
+      <div class="card qr-card">
+        <h3>QR Exchange ID</h3>
+        <div id="exchange-qr" class="qr-box"></div>
+        <b class="qr-code-text">{{ ex['exchange_code'] }}</b>
+        <p class="muted">Scan or print this badge for pickup verification at the warehouse gate.</p>
+      </div>
+      <div class="card">
+        <h3>Material summary</h3>
+        <p><b><a href="{{ url_for('listing_detail', listing_id=ex['listing_id']) }}">{{ ex['title'] }}</a></b></p>
+        <p class="muted">{{ ex['category'] }} · {{ ex['quality'] }}</p>
+        <p><b>{{ ex['requested_quantity']|round(2) }} {{ ex['unit'] }}</b></p>
+        {% if ex['price'] %}
+          <p class="muted">Indicative total: ₹{{ "%.2f"|format(ex['price'] * ex['requested_quantity']) }}</p>
+        {% else %}
+          <p class="muted">Price: Negotiable / free</p>
+        {% endif %}
+      </div>
+    </aside>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+<script>
+const payload = {{ qr_payload|tojson }};
+if (typeof QRCode !== 'undefined') {
+  new QRCode(document.getElementById('exchange-qr'), {
+    text: payload,
+    width: 168,
+    height: 168,
+    colorDark: '#184d35',
+    colorLight: '#ffffff'
+  });
+} else {
+  document.getElementById('exchange-qr').textContent = payload;
+}
+</script>
+{% endblock %}

@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+
+<!-- Hero Section -->
+<section class="hero">
+  <div class="hero-copy">
+    <div class="eyebrow"><span class="pulse"></span> Circular B2B Resource Exchange</div>
+    <h1>Turn industrial <em>surplus</em> into reliable raw material.</h1>
+    <p class="hero-lead">Connect directly with verified businesses, discover nearby reusable materials using real Haversine distances, track exchanges from request to completion, and measure real circularity.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ url_for('marketplace') }}">Explore marketplace →</a>
+      <a class="btn btn-light" href="{{ url_for('smart_matches') }}">Try smart matching</a>
+    </div>
+    <div class="hero-note">
+      <span class="badge-pill">Real coordinates</span>
+      <span class="badge-pill">Transparent matching</span>
+      <span class="badge-pill">Dual confirmation</span>
+    </div>
+  </div>
+  <div class="hero-art">
+    <div class="orbit orbit-one"></div>
+    <div class="orbit orbit-two"></div>
+    <div class="art-center">
+      <span>↻</span>
+      <b>REDUCE<br>REUSE<br>RECOVER</b>
+    </div>
+    <div class="float-card card-top">
+      <span class="mini-icon">◎</span>
+      <div><b>{{ metrics['listing_count'] }} Active listings</b><small>Ready for pickup</small></div>
+    </div>
+    <div class="float-card card-bottom">
+      <span class="mini-icon green">✓</span>
+      <div><b>{{ metrics['business_count'] }} Businesses</b><small>Active on platform</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- Quick Material Search -->
+<section class="home-search-wrap">
+  <form class="home-search" action="{{ url_for('marketplace') }}" method="get">
+    <input name="q" placeholder="Search materials (e.g. cotton, HDPE, pallets, steel)…">
+    <select name="category">
+      <option value="">All categories</option>
+      {% for c in categories %}
+        <option value="{{ c['name'] }}">{{ c['name'] }}</option>
+      {% endfor %}
+    </select>
+    <input name="location" placeholder="City or area">
+    <button class="btn btn-primary" type="submit">Search materials</button>
+  </form>
+</section>
+
+<!-- Featured Listings -->
+<section class="section">
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">Featured listings</div>
+      <h2>Latest reusable materials</h2>
+    </div>
+    <a class="text-link" href="{{ url_for('marketplace') }}">Browse all materials →</a>
+  </div>
+  <div class="listing-grid">
+    {% for item in listings %}
+    <article class="material-card">
+      <div class="material-visual visual-{{ loop.index % 4 }}">
+        {% if item['image_filename'] %}
+          <img src="{{ url_for('static', filename='uploads/' ~ item['image_filename']) }}" alt="{{ item['title'] }}">
+        {% else %}
+          <b>{{ cat_icon(item['category']) }}</b>
+        {% endif %}
+        <span class="cat-badge">{{ item['category'] }}</span>
+        {% if item['distance_km'] is not none %}
+          <span class="dist-badge">{{ item['distance_km'] }} km</span>
+        {% endif %}
+      </div>
+      <div class="material-body">
+        <div class="card-meta">
+          <span>{{ item['location'] }}</span>
+          <span class="available">● {{ item['status'] }}</span>
+        </div>
+        <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+        <p>{{ item['description']|truncate(105) }}</p>
+        <div class="material-bottom">
+          <div>
+            <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+            <small class="price-sub">{% if item['price'] %}₹{{ "%.2f"|format(item['price']) }}/{{ item['unit'] }}{% else %}Negotiable / free{% endif %}</small>
+          </div>
+          <a class="btn btn-light btn-small" href="{{ url_for('listing_detail', listing_id=item['id']) }}">View →</a>
+        </div>
+        <div class="supplier-row">
+          <span>{{ item['business'] }}</span>
+          {% if item['supplier_verified'] == 'Verified' %}
+            <span class="verified-chip" title="Verified by Waste2Worth admin">✓ Verified</span>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% else %}
+    <div class="empty-state">No materials have been listed yet. <a href="{{ url_for('new_listing') }}">Publish the first listing.</a></div>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- Nearby Recommendations (strictly real Haversine distances) -->
+<section class="section nearby-band">
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">Nearby recommendations</div>
+      <h2>Find closer suppliers, cut haulage.</h2>
+    </div>
+    <a class="text-link" href="{{ url_for('marketplace', sort='distance') }}">View interactive map →</a>
+  </div>
+  {% if nearby %}
+    <div class="listing-grid">
+      {% for item in nearby %}
+      <article class="material-card compact-card">
+        <div class="material-body">
+          <div class="card-meta">
+            <span class="cat-inline">{{ item['category'] }}</span>
+            <span class="dist-inline">{{ item['distance_km'] }} km away</span>
+          </div>
+          <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+          <p>{{ item['business'] }} · {{ item['location'] }}</p>
+          <div class="material-bottom">
+            <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+            <a href="{{ url_for('listing_detail', listing_id=item['id']) }}">Details →</a>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="callout-card">
+      <div>
+        <h3>Add your real business coordinates to unlock nearby recommendations</h3>
+        <p class="muted">We never invent distances. Set your location pin on your profile to rank suppliers from nearest to farthest using the Haversine formula.</p>
+      </div>
+      {% if current_user %}
+        <a class="btn btn-primary" href="{{ url_for('profile') }}">Set my location</a>
+      {% else %}
+        <a class="btn btn-primary" href="{{ url_for('register') }}">Create free account</a>
+      {% endif %}
+    </div>
+  {% endif %}
+</section>
+
+<!-- How It Works -->
+<section class="how-section">
+  <div class="eyebrow">How it works</div>
+  <h2>Four clear steps from surplus to reuse.</h2>
+  <div class="steps four-steps">
+    <div class="step"><span>01</span><div class="step-icon">▤</div><h3>List surplus</h3><p>Publish material details, photos, quality condition, price, and pickup coordinates.</p></div>
+    <div class="step"><span>02</span><div class="step-icon">⌖</div><h3>Match &amp; filter</h3><p>Use transparent rule-based matching, Haversine radius filters, and side-by-side comparison.</p></div>
+    <div class="step"><span>03</span><div class="step-icon">⇄</div><h3>Coordinate exchange</h3><p>Accept requests, share pickup dates &amp; contacts, and get a unique Exchange ID + QR badge.</p></div>
+    <div class="step"><span>04</span><div class="step-icon">✓</div><h3>Confirm &amp; track</h3><p>Both parties confirm completion, leave verified reviews, and update impact analytics.</p></div>
+  </div>
+</section>
+
+<!-- Business Benefits -->
+<section class="section benefits-section">
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">Built for B2B operations</div>
+      <h2>Practical value for suppliers &amp; buyers.</h2>
+    </div>
+  </div>
+  <div class="benefits-grid">
+    <div class="benefit-card"><h3>Lower disposal costs</h3><p>Turn warehouse offcuts and production by-products into recovered revenue instead of landfill fees.</p></div>
+    <div class="benefit-card"><h3>Source inputs locally</h3><p>Compare unit prices and real supplier distances side by side before arranging collection.</p></div>
+    <div class="benefit-card"><h3>Verified trust &amp; reviews</h3><p>Admin-controlled supplier verification and reviews locked strictly to completed exchanges.</p></div>
+    <div class="benefit-card"><h3>Audit-ready records</h3><p>Every exchange receives a unique ID (`W2W-YYYY-XXXX`), pickup log, QR code, and CSV export.</p></div>
+  </div>
+</section>
+
+<!-- Environmental Impact Snapshot -->
+<section class="impact-banner">
+  <div class="impact-banner-copy">
+    <div class="eyebrow light-eyebrow">Environmental impact snapshot</div>
+    <h2>Real activity, honestly measured.</h2>
+    <p>Units are never blindly combined. Weight-based diversion includes only kg and tonnes; non-weight units are reported separately.</p>
+    <a class="btn btn-white" href="{{ url_for('impact') }}">Open impact dashboard →</a>
+  </div>
+  <div class="impact-banner-stats">
+    <div><strong>{{ metrics['exchanges'] }}</strong><span>Completed exchanges</span></div>
+    <div><strong>{{ "%.1f"|format(metrics['est_kg_diverted']) }} kg</strong><span>Weight-based diversion*</span></div>
+    <div><strong>{{ metrics['business_count'] }}</strong><span>Participating businesses</span></div>
+    <div><strong>{{ metrics['listing_count'] }}</strong><span>Active listings</span></div>
+  </div>
+</section>
+
+<!-- CTA Section -->
+<section class="cta-band">
+  <div>
+    <div class="eyebrow light-eyebrow">Join the circular network</div>
+    <h2>Start exchanging industrial materials today.</h2>
+  </div>
+  <div class="cta-actions">
+    <a class="btn btn-white" href="{{ url_for('register') }}">Create free account</a>
+    <a class="btn btn-outline-white" href="{{ url_for('marketplace') }}">Browse marketplace</a>
+  </div>
+</section>
+
+{% endblock %}

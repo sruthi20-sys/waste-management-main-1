@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Saved Listings{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Your shortlist</div>
+  <h1>Saved <em>listings.</em></h1>
+  <p>You will receive a notification whenever a supplier updates one of your saved materials.</p>
+</section>
+
+<section class="content-section">
+  <div class="listing-grid">
+    {% for item in listings %}
+      <article class="material-card">
+        <div class="material-visual visual-{{ loop.index % 4 }}">
+          {% if item['image_filename'] %}
+            <img src="{{ url_for('static', filename='uploads/' ~ item['image_filename']) }}" alt="{{ item['title'] }}">
+          {% else %}
+            <b>{{ cat_icon(item['category']) }}</b>
+          {% endif %}
+          <span class="cat-badge">{{ item['category'] }}</span>
+          <button type="button" class="fav-btn saved" data-id="{{ item['id'] }}" onclick="toggleFavorite(this)" title="Remove from saved">♥</button>
+        </div>
+        <div class="material-body">
+          <div class="card-meta">
+            <span>{{ item['location'] }}</span>
+            <span class="status status-{{ item['status']|lower }}">{{ item['status'] }}</span>
+          </div>
+          <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+          <div class="material-bottom">
+            <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+            <a class="btn btn-light btn-small" href="{{ url_for('listing_detail', listing_id=item['id']) }}">View →</a>
+          </div>
+        </div>
+      </article>
+    {% else %}
+      <div class="empty-state">
+        <h3>No saved listings yet</h3>
+        <p>Tap the heart icon on any material in the marketplace to bookmark it here.</p>
+        <a class="btn btn-primary" href="{{ url_for('marketplace') }}">Browse marketplace</a>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

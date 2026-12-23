@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<section class="auth-layout">
+  <div class="auth-aside">
+    <div class="eyebrow light-eyebrow">Welcome back</div>
+    <h1>Keep valuable<br>resources <em>moving.</em></h1>
+    <p>Return to your workspace to manage listings, track exchanges, and review impact metrics.</p>
+    <div class="auth-decoration">↻</div>
+  </div>
+  <div class="auth-panel">
+    <div class="eyebrow">Your Waste2Worth account</div>
+    <h2>Log in</h2>
+    <form method="post" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Email address
+        <input type="email" name="email" required autocomplete="email">
+      </label>
+      <label>Password
+        <input type="password" name="password" required autocomplete="current-password">
+      </label>
+      <button class="btn btn-primary full" type="submit">Log in →</button>
+    </form>
+    <div class="demo-box">
+      <b>Demo accounts</b>
+      <p>
+        Supplier: <code>supplier@waste2worth.demo</code> / <code>demo123</code><br>
+        Buyer: <code>buyer@waste2worth.demo</code> / <code>demo123</code><br>
+        Admin: <code>admin@waste2worth.demo</code> / <code>admin123</code>
+      </p>
+    </div>
+    <p class="auth-switch">New to Waste2Worth? <a href="{{ url_for('register') }}">Create an account</a></p>
+  </div>
+</section>
+{% endblock %}

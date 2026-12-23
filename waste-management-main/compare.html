@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Compare Materials{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Side-by-side evaluation</div>
+  <h1>Compare <em>materials.</em></h1>
+  <p>Evaluate up to four reusable listings across price, quantity, quality, distance, and supplier trust.</p>
+</section>
+
+<section class="content-section">
+  {% if items %}
+    <div class="table-wrap compare-table-wrap">
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>Attribute</th>
+            {% for item in items %}
+              <th>
+                <a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a>
+                <button type="button" class="remove-chip" onclick="removeFromCompare({{ item['id'] }})">Remove</button>
+              </th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Category</strong></td>{% for item in items %}<td>{{ cat_icon(item['category']) }} {{ item['category'] }}</td>{% endfor %}</tr>
+          <tr><td><strong>Match score</strong></td>{% for item in items %}<td><span class="match-pill">{{ item['match_score'] }}%</span></td>{% endfor %}</tr>
+          <tr><td><strong>Quantity</strong></td>{% for item in items %}<td><b>{{ item['quantity']|round(2) }} {{ item['unit'] }}</b></td>{% endfor %}</tr>
+          <tr><td><strong>Price / unit</strong></td>{% for item in items %}<td>{% if item['price'] %}₹{{ "%.2f"|format(item['price']) }}{% else %}Negotiable / free{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Quality / condition</strong></td>{% for item in items %}<td>{{ item['quality'] }}</td>{% endfor %}</tr>
+          <tr><td><strong>Quality score</strong></td>{% for item in items %}<td>{% if item['quality_report'] and item['quality_report']['quality_score'] is not none %}<b>{{ item['quality_report']['quality_score']|round(0)|int }} / 100</b> (Grade {{ item['quality_report']['computed_grade'] }}){% else %}<span class="muted">Not assessed</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Quality verification</strong></td>{% for item in items %}<td>{% if item['quality_report'] %}{% set vl = item['quality_report']['verification_level'] %}<span class="verif-badge compact {% if vl == 'Independently Verified' %}verif-independent{% elif vl == 'Evidence Supported' %}verif-evidence{% else %}verif-declared{% endif %}">{{ vl }}</span>{% else %}<span class="verif-badge compact verif-declared">Seller Declared</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Declared condition</strong></td>{% for item in items %}<td>{% if item['quality_report'] and item['quality_report']['condition'] %}{{ item['quality_report']['condition'] }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Purity / Moisture / Defect</strong></td>{% for item in items %}<td>{% if item['quality_report'] %}{% if item['quality_report']['purity_pct'] is not none %}Purity: {{ "%g"|format(item['quality_report']['purity_pct']) }}%<br>{% endif %}{% if item['quality_report']['moisture_pct'] is not none %}Moisture: {{ "%g"|format(item['quality_report']['moisture_pct']) }}%<br>{% endif %}{% if item['quality_report']['defect_pct'] is not none %}Defect: {{ "%g"|format(item['quality_report']['defect_pct']) }}%{% endif %}{% if item['quality_report']['purity_pct'] is none and item['quality_report']['moisture_pct'] is none and item['quality_report']['defect_pct'] is none %}<span class="muted">—</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Measurements / weight</strong></td>{% for item in items %}<td>{% if item['quality_report'] and item['quality_report']['dimensions_summary'] %}{{ item['quality_report']['dimensions_summary'] }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Evidence photos</strong></td>{% for item in items %}<td>{% if item['quality_report'] and item['quality_report']['evidence_count'] > 0 %}{{ item['quality_report']['evidence_count'] }} photo(s){% else %}<span class="muted">None</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Location</strong></td>{% for item in items %}<td>{{ item['location'] }}</td>{% endfor %}</tr>
+          <tr><td><strong>Distance</strong></td>{% for item in items %}<td>{% if item['distance_km'] is not none %}{{ item['distance_km'] }} km{% else %}<span class="muted">Coordinates not provided</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Supplier</strong></td>{% for item in items %}<td><a href="{{ url_for('business_profile', user_id=item['supplier_id']) }}">{{ item['business'] }}</a></td>{% endfor %}</tr>
+          <tr><td><strong>Verification</strong></td>{% for item in items %}<td>{% if item['supplier_verified'] == 'Verified' %}<span class="verified-chip">✓ Verified</span>{% else %}<span class="muted">Unverified</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Rating</strong></td>{% for item in items %}<td>{% if item['supplier_review_count'] > 0 %}★ {{ "%.1f"|format(item['supplier_rating']) }} ({{ item['supplier_review_count'] }}){% else %}<span class="muted">No reviews</span>{% endif %}</td>{% endfor %}</tr>
+          <tr><td><strong>Status</strong></td>{% for item in items %}<td><span class="status status-{{ item['status']|lower }}">{{ item['status'] }}</span></td>{% endfor %}</tr>
+          <tr><td><strong>Action</strong></td>{% for item in items %}<td><a class="btn btn-primary btn-small" href="{{ url_for('listing_detail', listing_id=item['id']) }}">View listing</a></td>{% endfor %}</tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="compare-footer-actions">
+      <a class="btn btn-light" href="{{ url_for('marketplace') }}">← Add more listings</a>
+      <button type="button" class="btn btn-light" onclick="clearCompare(); window.location='{{ url_for('compare_listings') }}'">Clear comparison</button>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <h3>No materials selected yet</h3>
+      <p>Visit the marketplace and tick “Add to compare” on up to 4 listings.</p>
+      <a class="btn btn-primary" href="{{ url_for('marketplace') }}">Go to marketplace</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+function removeFromCompare(id) {
+  const list = getCompareIds().filter(x => x !== String(id));
+  localStorage.setItem('w2w_compare', JSON.stringify(list));
+  window.location = list.length ? '/compare?ids=' + list.join(',') : '/compare';
+}
+</script>
+{% endblock %}

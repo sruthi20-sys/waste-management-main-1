@@ -1,0 +1,366 @@
+{% extends "base.html" %}
+{% block title %}{{ listing['title'] }}{% endblock %}
+{% block head %}
+{% if listing['latitude'] is not none and listing['longitude'] is not none %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endif %}
+{% endblock %}
+{% block content %}
+<section class="detail-layout">
+  <div class="detail-left">
+    <a class="back-link" href="{{ url_for('marketplace') }}">← Back to marketplace</a>
+    <div class="detail-art {% if listing['image_filename'] %}has-photo{% endif %}">
+      {% if listing['image_filename'] %}
+        <img src="{{ url_for('static', filename='uploads/' ~ listing['image_filename']) }}" alt="{{ listing['title'] }}">
+      {% else %}
+        <span class="cat-badge">{{ listing['category'] }}</span>
+        <b>{{ cat_icon(listing['category']) }}</b>
+        <small>REUSABLE RESOURCE</small>
+      {% endif %}
+    </div>
+
+    {% if listing['latitude'] is not none and listing['longitude'] is not none %}
+      <div class="card detail-map-card">
+        <h3>Pickup location map</h3>
+        <div id="listing-map" class="leaflet-box small"></div>
+        <small class="muted">Coordinates: {{ "%.4f"|format(listing['latitude']) }}, {{ "%.4f"|format(listing['longitude']) }}</small>
+      </div>
+    {% else %}
+      <div class="card detail-map-card">
+        <h3>Location coordinates</h3>
+        <p class="muted">The supplier has listed <b>{{ listing['location'] }}</b> without pinned map coordinates. Distances are not estimated.</p>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="detail-info">
+    <div class="detail-badges">
+      <span class="cat-inline">{{ listing['category'] }}</span>
+      <span class="status status-{{ listing['status']|lower }}">{{ listing['status'] }}</span>
+      {% if listing['distance_km'] is not none %}
+        <span class="dist-inline">{{ listing['distance_km'] }} km away</span>
+      {% endif %}
+      <span class="match-pill">{{ listing['match_score'] }}% match</span>
+    </div>
+
+    <h1>{{ listing['title'] }}</h1>
+    <p class="detail-description">{{ listing['description'] }}</p>
+
+    <div class="detail-facts">
+      <div><small>Available quantity</small><b>{{ listing['quantity']|round(2) }} {{ listing['unit'] }}</b></div>
+      <div><small>Indicative price</small><b>{% if listing['price'] %}₹{{ "%.2f"|format(listing['price']) }} / {{ listing['unit'] }}{% else %}Negotiable / free{% endif %}</b></div>
+      <div><small>Condition / quality</small><b>{{ listing['quality'] }}</b></div>
+      <div><small>Location</small><b>{{ listing['location'] }}</b></div>
+    </div>
+
+    <!-- Supplier Profile Box -->
+    <div class="supplier-card">
+      <div>
+        <small class="muted">Listed by</small>
+        <div class="supplier-name-row">
+          <a href="{{ url_for('business_profile', user_id=listing['supplier_id']) }}"><b>{{ listing['business'] }}</b></a>
+          {% if listing['supplier_verified'] == 'Verified' %}
+            <span class="verified-chip">✓ Verified</span>
+          {% endif %}
+        </div>
+        {% if listing['supplier_review_count'] > 0 %}
+          <span class="rating-chip">★ {{ "%.1f"|format(listing['supplier_rating']) }} ({{ listing['supplier_review_count'] }} review{{ 's' if listing['supplier_review_count'] != 1 else '' }})</span>
+        {% else %}
+          <small class="muted">No completed-exchange reviews yet</small>
+        {% endif %}
+      </div>
+      <div class="supplier-card-actions">
+        {% if current_user %}
+          <form method="post" action="{{ url_for('toggle_favorite', listing_id=listing['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-light btn-small" type="submit">{{ '♥ Saved' if listing['id'] in favorite_ids else '♡ Save' }}</button>
+          </form>
+        {% endif %}
+        {% if current_user and (current_user['id'] == listing['supplier_id'] or current_user['role'] == 'admin') %}
+          <a class="btn btn-light btn-small" href="{{ url_for('edit_listing', listing_id=listing['id']) }}">Edit</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Transparent Match Explanation -->
+    {% if listing['match_reasons'] %}
+      <div class="why-match">
+        <b>Why this matches your profile / search</b>
+        <ul>
+          {% for reason in listing['match_reasons'] %}
+            <li>{{ reason }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    <!-- Product Quality Report -->
+    <div class="card quality-report-card" id="quality-report">
+      <div class="qr-head">
+        <div>
+          <div class="eyebrow">Material inspection</div>
+          <h3>Product Quality Report</h3>
+        </div>
+        {% if quality_report %}
+          {% set vlevel = quality_report['verification_level'] %}
+          <span class="verif-badge {% if vlevel == 'Independently Verified' %}verif-independent{% elif vlevel == 'Evidence Supported' %}verif-evidence{% else %}verif-declared{% endif %}">
+            {% if vlevel == 'Independently Verified' %}✓ {% elif vlevel == 'Evidence Supported' %}◎ {% else %}○ {% endif %}{{ vlevel }}
+          </span>
+        {% else %}
+          <span class="verif-badge verif-declared">○ Seller Declared</span>
+        {% endif %}
+      </div>
+
+      {% if quality_report %}
+        {% if quality_report['quality_score'] is not none %}
+          <div class="qscore-banner">
+            <div class="qscore-circle grade-{{ (quality_report['computed_grade'] or 'C')|lower }}">
+              <strong>{{ quality_report['quality_score']|round(0)|int }}</strong>
+              <span>/ 100</span>
+            </div>
+            <div class="qscore-summary">
+              <div class="qscore-title">
+                <b>Computed Grade {{ quality_report['computed_grade'] }}</b>
+                {% if quality_report['declared_grade'] %}
+                  <span class="muted">· Seller declared: Grade {{ quality_report['declared_grade'] }}</span>
+                {% endif %}
+              </div>
+              <div class="qscore-bar"><div class="qscore-bar-fill" style="width: {{ quality_report['quality_score'] }}%"></div></div>
+              <small class="muted">
+                {{ quality_report['breakdown'].get('criteria_label', 'Configurable category criteria') }}
+                · Coverage: {{ quality_report['breakdown'].get('coverage_pct', 0) }}% of applicable criteria
+              </small>
+            </div>
+          </div>
+        {% else %}
+          <p class="muted">Not enough measurable parameters were provided to calculate an automatic score out of 100.</p>
+        {% endif %}
+
+        <!-- Honest verification explanation -->
+        <p class="verif-explain">
+          {% if quality_report['verification_level'] == 'Independently Verified' %}
+            <b>Independently Verified:</b> Reviewed by platform administration{% if quality_report['verifier_name'] %} ({{ quality_report['verifier_name'] }}){% endif %}{% if quality_report['verified_at'] %} on {{ quality_report['verified_at'][:10] }}{% endif %}.
+            {% if quality_report['verification_notes'] %} Note: {{ quality_report['verification_notes'] }}{% endif %}
+          {% elif quality_report['verification_level'] == 'Evidence Supported' %}
+            <b>Evidence Supported:</b> Seller-entered specs backed by {{ quality_report['evidence_count'] }} uploaded photograph(s). Not independently lab-verified.
+          {% else %}
+            <b>Seller Declared:</b> Information entered by the seller without supporting quality evidence photos or independent review.
+          {% endif %}
+        </p>
+
+        <!-- Measurements & Core Quality Specs -->
+        <div class="quality-specs-grid">
+          {% for m in quality_report['measurements'] %}
+            <div class="qspec-item"><small>{{ m['label'] }}</small><b>{{ m['value'] }}</b></div>
+          {% endfor %}
+          {% if quality_report['condition'] %}
+            <div class="qspec-item"><small>Product condition</small><b>{{ quality_report['condition'] }}</b></div>
+          {% endif %}
+          {% if quality_report['colour_appearance'] %}
+            <div class="qspec-item"><small>Colour &amp; appearance</small><b>{{ quality_report['colour_appearance'] }}</b></div>
+          {% endif %}
+          {% if quality_report['moisture_pct'] is not none %}
+            <div class="qspec-item"><small>Moisture</small><b>{{ "%g"|format(quality_report['moisture_pct']) }}%</b></div>
+          {% endif %}
+          {% if quality_report['purity_pct'] is not none %}
+            <div class="qspec-item"><small>Purity</small><b>{{ "%g"|format(quality_report['purity_pct']) }}%</b></div>
+          {% endif %}
+          {% if quality_report['defect_pct'] is not none %}
+            <div class="qspec-item"><small>Defect rate</small><b>{{ "%g"|format(quality_report['defect_pct']) }}%</b></div>
+          {% endif %}
+          {% if quality_report['declared_grade'] %}
+            <div class="qspec-item"><small>Seller-declared grade</small><b>Grade {{ quality_report['declared_grade'] }}</b></div>
+          {% endif %}
+          {% for chk in quality_report['labeled_checks'] %}
+            <div class="qspec-item"><small>{{ chk['label'] }}</small><b>{{ chk['value'] }}</b></div>
+          {% endfor %}
+        </div>
+
+        <!-- Score breakdown -->
+        {% if quality_report['breakdown'].get('items') %}
+          <details class="q-breakdown-details">
+            <summary>View score calculation breakdown</summary>
+            <table class="q-breakdown-table">
+              <thead><tr><th>Criterion</th><th>Entered</th><th>Threshold</th><th>Score</th></tr></thead>
+              <tbody>
+                {% for bi in quality_report['breakdown']['items'] %}
+                  <tr>
+                    <td><b>{{ bi['criterion'] }}</b></td>
+                    <td>{{ bi['value'] }}</td>
+                    <td><small class="muted">{{ bi['threshold'] }}</small></td>
+                    <td>{{ bi['sub_score'] }} / 100</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </details>
+        {% endif %}
+
+        <!-- Available Quality Evidence Gallery -->
+        {% if quality_report['evidence'] %}
+          <div class="evidence-section">
+            <h4>Quality evidence photographs ({{ quality_report['evidence']|length }})</h4>
+            <div class="evidence-grid">
+              {% for ev in quality_report['evidence'] %}
+                <div class="evidence-card">
+                  <a href="{{ url_for('static', filename='uploads/' ~ ev['image_filename']) }}" target="_blank" rel="noopener">
+                    <img src="{{ url_for('static', filename='uploads/' ~ ev['image_filename']) }}" alt="{{ ev['evidence_type'] }}">
+                  </a>
+                  <div class="evidence-meta">
+                    <span class="ev-type">{{ ev['evidence_type'] }}</span>
+                    {% if ev['caption'] %}<small>{{ ev['caption'] }}</small>{% endif %}
+                    {% if current_user and (current_user['id'] == listing['supplier_id'] or current_user['role'] == 'admin') %}
+                      <form method="post" action="{{ url_for('delete_quality_evidence', listing_id=listing['id'], evidence_id=ev['id']) }}" onsubmit="return confirm('Remove this evidence photo?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit" class="link-danger">Remove</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          </div>
+        {% else %}
+          <p class="muted evidence-empty">No additional quality evidence photographs have been uploaded yet.</p>
+        {% endif %}
+      {% else %}
+        <p class="muted">No structured quality measurements have been provided yet. Listed condition: <b>{{ listing['quality'] }}</b>.</p>
+      {% endif %}
+
+      {% if current_user and (current_user['id'] == listing['supplier_id'] or current_user['role'] == 'admin') %}
+        <details class="report-details" style="margin-top:0.85rem;">
+          <summary>+ Add quality evidence photo</summary>
+          <form method="post" action="{{ url_for('add_quality_evidence', listing_id=listing['id']) }}" enctype="multipart/form-data" class="form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-row-2">
+              <label>Photo(s) (PNG/JPG/WebP)
+                <input type="file" name="evidence_images" accept=".png,.jpg,.jpeg,.webp" multiple required>
+              </label>
+              <label>Evidence type
+                <select name="evidence_type">
+                  {% for et in evidence_types %}
+                    <option value="{{ et }}">{{ et }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+            </div>
+            <label>Caption (optional)
+              <input name="evidence_caption" placeholder="Describe what the photo shows (dimensions, moisture reading, etc.)">
+            </label>
+            <button class="btn btn-primary btn-small" type="submit">Upload evidence</button>
+          </form>
+        </details>
+      {% endif %}
+    </div>
+
+    <!-- Request Box -->
+    {% if current_user and current_user['id'] != listing['supplier_id'] and current_user['role'] in ['buyer', 'both'] and listing['status'] == 'Available' %}
+      <div class="request-box">
+        <h3>Request this material</h3>
+        <form method="post" action="{{ url_for('request_material', listing_id=listing['id']) }}" class="form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="form-row-2">
+            <label>Quantity needed ({{ listing['unit'] }})
+              <input type="number" name="quantity" min="0.01" max="{{ listing['quantity'] }}" step="0.01" required>
+            </label>
+            <label>Preferred pickup date (optional)
+              <input type="date" name="pickup_date">
+            </label>
+          </div>
+          <label>Message to supplier
+            <textarea name="message" rows="3" placeholder="Intended use, grade questions, transport details…"></textarea>
+          </label>
+          <button class="btn btn-primary full" type="submit">Send material request →</button>
+        </form>
+      </div>
+    {% elif not current_user %}
+      <div class="request-box">
+        <p>Log in with a buyer or combined account to request this material, save it, or contact the supplier.</p>
+        <a class="btn btn-primary" href="{{ url_for('login', next=request.path) }}">Log in to request</a>
+      </div>
+    {% elif listing['status'] != 'Available' %}
+      <div class="request-box"><p class="muted">This listing is currently marked <b>{{ listing['status'] }}</b> and is not accepting new requests.</p></div>
+    {% endif %}
+
+    <!-- Report listing -->
+    {% if current_user and current_user['id'] != listing['supplier_id'] %}
+      <details class="report-details">
+        <summary>Report an issue with this listing</summary>
+        <form method="post" action="{{ url_for('report_listing', listing_id=listing['id']) }}" class="form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label>Reason
+            <select name="reason" required>
+              <option value="">Choose a reason</option>
+              {% for r in report_reasons %}
+                <option value="{{ r }}">{{ r }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Additional details
+            <textarea name="details" rows="2" placeholder="Explain what looks incorrect or unsafe…"></textarea>
+          </label>
+          <button class="btn btn-light btn-small" type="submit">Submit report</button>
+        </form>
+      </details>
+    {% endif %}
+
+    {% if reviews %}
+      <div class="reviews-mini">
+        <h3>Recent supplier reviews</h3>
+        {% for rev in reviews %}
+          <div class="review-item">
+            <div class="review-head">
+              <b>{{ rev['reviewer_business'] }}</b>
+              <span class="rating-chip">{{ '★' * rev['rating'] }}{{ '☆' * (5 - rev['rating']) }}</span>
+            </div>
+            <p>{{ rev['comment'] or 'No written comment.' }}</p>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if similar %}
+<section class="section">
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">Related resources</div>
+      <h2>More in {{ listing['category'] }}</h2>
+    </div>
+  </div>
+  <div class="listing-grid">
+    {% for item in similar %}
+      <article class="material-card compact-card">
+        <div class="material-body">
+          <div class="card-meta">
+            <span>{{ item['location'] }}</span>
+            {% if item['distance_km'] is not none %}<span class="dist-inline">{{ item['distance_km'] }} km</span>{% endif %}
+          </div>
+          <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+          <div class="material-bottom">
+            <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+            <a href="{{ url_for('listing_detail', listing_id=item['id']) }}">View →</a>
+          </div>
+        </div>
+      </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if listing['latitude'] is not none and listing['longitude'] is not none %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const map = L.map('listing-map').setView([{{ listing['latitude'] }}, {{ listing['longitude'] }}], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+L.marker([{{ listing['latitude'] }}, {{ listing['longitude'] }}]).addTo(map)
+  .bindPopup({{ (listing['title'] ~ ' · ' ~ listing['location'])|tojson }}).openPopup();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Business Profile{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Account &amp; matching preferences</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>Business <em>profile.</em></h1>
+      <p>Keep your business details and real location coordinates accurate for Haversine distance matching.</p>
+    </div>
+    <a class="btn btn-light btn-small" href="{{ url_for('business_profile', user_id=user['id']) }}">View public profile →</a>
+  </div>
+</section>
+
+<section class="content-section profile-layout">
+  <form method="post" class="card form two-col">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="update">
+
+    <h3 class="span-two">Company details</h3>
+    <label>Full name
+      <input name="name" required value="{{ user['name'] }}">
+    </label>
+    <label>Business / organisation
+      <input name="business" required value="{{ user['business'] }}">
+    </label>
+    <label>Phone number
+      <input name="phone" value="{{ user['phone'] or '' }}" placeholder="+91 …">
+    </label>
+    <label>Website (optional)
+      <input name="website" value="{{ user['website'] or '' }}" placeholder="https://…">
+    </label>
+    <label>City / industrial area
+      <input name="location" required value="{{ user['location'] }}">
+    </label>
+    {% if user['role'] != 'admin' %}
+      <label>Account type
+        <select name="role">
+          <option value="supplier" {% if user['role'] == 'supplier' %}selected{% endif %}>Supplier</option>
+          <option value="buyer" {% if user['role'] == 'buyer' %}selected{% endif %}>Buyer</option>
+          <option value="both" {% if user['role'] == 'both' %}selected{% endif %}>Both (supplier &amp; buyer)</option>
+        </select>
+      </label>
+    {% endif %}
+    <label class="span-two">About your business
+      <textarea name="bio" rows="3" placeholder="Materials you generate or source, certifications, collection hours…">{{ user['bio'] or '' }}</textarea>
+    </label>
+
+    <div class="span-two map-picker-box">
+      <div class="map-picker-head">
+        <b>Business location pin (click the map to set real coordinates)</b>
+        <button type="button" class="btn btn-light btn-small" onclick="clearProfileCoords()">Clear pin</button>
+      </div>
+      <div id="profile-map" class="leaflet-box small"></div>
+      <div class="form-row-2">
+        <label>Latitude
+          <input type="number" step="0.000001" id="p-lat" name="latitude" value="{{ user['latitude'] if user['latitude'] is not none else '' }}">
+        </label>
+        <label>Longitude
+          <input type="number" step="0.000001" id="p-lng" name="longitude" value="{{ user['longitude'] if user['longitude'] is not none else '' }}">
+        </label>
+      </div>
+    </div>
+
+    <h3 class="span-two">Smart matching preferences</h3>
+    <div class="span-two chip-grid">
+      {% for c in categories %}
+        <label class="cat-chip">
+          <input type="checkbox" name="preferred_categories" value="{{ c['name'] }}" {% if c['name'] in selected_cats %}checked{% endif %}>
+          <span>{{ c['icon'] }} {{ c['name'] }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    <label>Preferred minimum quantity
+      <input type="number" step="0.01" min="0" name="preferred_min_qty" value="{{ user['preferred_min_qty'] if user['preferred_min_qty'] is not none else '' }}">
+    </label>
+    <label>Max budget per unit (₹)
+      <input type="number" step="0.01" min="0" name="preferred_max_price" value="{{ user['preferred_max_price'] if user['preferred_max_price'] is not none else '' }}">
+    </label>
+    <label>Max search radius (km)
+      <input type="number" step="1" min="1" name="preferred_radius_km" value="{{ user['preferred_radius_km'] if user['preferred_radius_km'] is not none else 100 }}">
+    </label>
+
+    <div class="span-two form-actions">
+      <button class="btn btn-primary" type="submit">Save profile &amp; preferences</button>
+    </div>
+  </form>
+
+  <!-- Supplier Verification Panel -->
+  <aside class="profile-aside">
+    <div class="card">
+      <h3>Supplier verification</h3>
+      <p>Status:
+        {% if user['verification_status'] == 'Verified' %}
+          <span class="verified-chip">✓ Verified</span>
+        {% elif user['verification_status'] == 'Pending' %}
+          <span class="status status-pending">Pending review</span>
+        {% elif user['verification_status'] == 'Rejected' %}
+          <span class="status status-rejected">Needs update</span>
+        {% else %}
+          <span class="status">Unverified</span>
+        {% endif %}
+      </p>
+      <p class="muted">Verification badges are strictly controlled by Waste2Worth administrators after reviewing your business details.</p>
+      {% if user['role'] in ['supplier', 'both'] and user['verification_status'] in ['Unverified', 'Rejected'] %}
+        <form method="post" class="form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="action" value="request_verification">
+          <label>Verification notes (registration ID, address, website)
+            <textarea name="verification_note" rows="3" placeholder="Share details to help an admin verify your business…"></textarea>
+          </label>
+          <button class="btn btn-primary btn-small full" type="submit">Request verification</button>
+        </form>
+      {% elif user['verification_status'] == 'Verified' and user['verified_at'] %}
+        <small class="muted">Verified on {{ user['verified_at'][:10] }}</small>
+      {% endif %}
+    </div>
+    <div class="card">
+      <h3>Account info</h3>
+      <p><b>Email:</b> {{ user['email'] }}</p>
+      <p><b>Member since:</b> {{ user['created_at'][:10] }}</p>
+    </div>
+  </aside>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const pLat = document.getElementById('p-lat');
+const pLng = document.getElementById('p-lng');
+const ivLat = parseFloat(pLat.value);
+const ivLng = parseFloat(pLng.value);
+const hasVal = !Number.isNaN(ivLat) && !Number.isNaN(ivLng);
+const map = L.map('profile-map').setView(hasVal ? [ivLat, ivLng] : [17.6868, 83.2185], hasVal ? 12 : 9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+let pMarker = hasVal ? L.marker([ivLat, ivLng]).addTo(map) : null;
+map.on('click', (e) => {
+  pLat.value = e.latlng.lat.toFixed(6);
+  pLng.value = e.latlng.lng.toFixed(6);
+  if (pMarker) pMarker.setLatLng(e.latlng);
+  else pMarker = L.marker(e.latlng).addTo(map);
+});
+function clearProfileCoords() {
+  pLat.value = '';
+  pLng.value = '';
+  if (pMarker) { map.removeLayer(pMarker); pMarker = null; }
+}
+</script>
+{% endblock %}

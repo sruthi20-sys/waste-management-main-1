@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Your B2B workspace</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>Hello, <em>{{ user['name'].split(' ')[0] }}.</em></h1>
+      <p>{{ user['business'] }} · {{ user['location'] }} · {{ user['role']|title }} account
+        {% if user['verification_status'] == 'Verified' %}
+          <span class="verified-chip">✓ Verified</span>
+        {% elif user['verification_status'] == 'Pending' %}
+          <span class="status status-pending">Verification Pending</span>
+        {% endif %}
+      </p>
+    </div>
+    <div class="dash-hero-actions">
+      <a class="btn btn-light btn-small" href="{{ url_for('profile') }}">Edit profile &amp; map pin</a>
+      {% if user['role'] in ['supplier', 'both'] %}
+        <a class="btn btn-primary btn-small" href="{{ url_for('new_listing') }}">+ List Material</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="content-section dashboard-section">
+  <!-- KPI Strip -->
+  <div class="kpi-grid">
+    <div class="kpi-card"><strong>{{ listings|length }}</strong><span>Your listings</span></div>
+    <div class="kpi-card"><strong>{{ incoming|length + outgoing|length }}</strong><span>Total requests</span></div>
+    <div class="kpi-card"><strong>{{ completed_count }}</strong><span>Completed exchanges</span></div>
+    <div class="kpi-card"><strong>{{ fav_count }}</strong><span>Saved listings</span></div>
+  </div>
+
+  {% if user['latitude'] is none or user['longitude'] is none %}
+    <div class="callout-card compact">
+      <div>
+        <b>Unlock nearby supplier recommendations</b>
+        <p class="muted">Add your business location coordinates on your profile to calculate accurate Haversine distances.</p>
+      </div>
+      <a class="btn btn-primary btn-small" href="{{ url_for('profile') }}">Set coordinates</a>
+    </div>
+  {% endif %}
+
+  {% if user['role'] in ['supplier', 'both'] %}
+    <div class="dash-heading">
+      <h2>Your material listings</h2>
+      <a class="btn btn-primary btn-small" href="{{ url_for('new_listing') }}">+ Add material</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Material</th><th>Quantity</th><th>Price</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for l in listings %}
+          <tr>
+            <td>
+              <a href="{{ url_for('listing_detail', listing_id=l['id']) }}"><b>{{ l['title'] }}</b></a>
+              <small>{{ l['category'] }} · {{ l['location'] }}</small>
+            </td>
+            <td>{{ l['quantity']|round(2) }} {{ l['unit'] }}</td>
+            <td>{% if l['price'] %}₹{{ "%.2f"|format(l['price']) }}{% else %}Free{% endif %}</td>
+            <td><span class="status status-{{ l['status']|lower }}">{{ l['status'] }}</span></td>
+            <td class="table-actions">
+              <a href="{{ url_for('edit_listing', listing_id=l['id']) }}">Edit</a>
+              <form method="post" action="{{ url_for('delete_listing', listing_id=l['id']) }}" onsubmit="return confirm('Delete this listing?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="link-danger">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="muted">You haven't published any materials yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Dispatched Orders & Delivery Tracking (Seller) -->
+    <div class="dash-heading subsection-title">
+      <h2>Dispatched orders &amp; delivery tracking</h2>
+      <span class="muted" style="font-size:0.86rem;">{{ dispatched_orders|length }} active / delivered order(s)</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Tracking / Order</th><th>Material &amp; Buyer</th><th>Shipment Status</th><th>Latest Location</th><th>Progress</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for r in dispatched_orders %}
+          <tr>
+            <td>
+              <b>{{ r['tracking_id'] or 'Pending' }}</b>
+              <small>{{ r['exchange_code'] }}</small>
+            </td>
+            <td>
+              <b>{{ r['title'] }}</b>
+              <small>{{ r['buyer_business'] }} · {{ r['requested_quantity'] }} {{ r['unit'] }}</small>
+            </td>
+            <td>
+              <span class="track-status-pill compact {% if r['shipment_status'] == 'Delivered' %}is-delivered{% endif %}">{{ r['shipment_status'] or r['status'] }}</span>
+              {% if r['delivered_at'] %}<small>Delivered {{ r['delivered_at'][:10] }}</small>{% endif %}
+            </td>
+            <td>
+              {{ r['current_location_label'] or 'Awaiting update' }}
+              {% if r['last_location_update'] %}<small>{{ r['last_location_update'][:16] }} ({{ r['location_source']|upper }})</small>{% endif %}
+            </td>
+            <td style="min-width:110px;">
+              <div class="track-progress-bar mini"><div class="track-progress-fill" style="width: {{ r['shipment_progress'] }}%"></div></div>
+              <small>{{ r['shipment_progress'] }}% · {% if r['buyer_confirmed'] %}Buyer confirmed{% else %}In progress{% endif %}</small>
+            </td>
+            <td class="table-actions">
+              <a class="btn btn-primary btn-small" href="{{ url_for('order_tracking', request_id=r['id']) }}">Manage tracking</a>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="muted">No confirmed or dispatched orders yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="subsection-title">Incoming material requests</h2>
+    <div class="request-list">
+      {% for r in incoming %}
+        <div class="request-row">
+          <div>
+            <div class="req-code">{{ r['exchange_code'] }} · {{ r['category'] }}</div>
+            <b><a href="{{ url_for('exchange_detail', request_id=r['id']) }}">{{ r['title'] }}</a></b>
+            <p>{{ r['requested_quantity'] }} {{ r['unit'] }} requested by {{ r['buyer_business'] }}</p>
+            <small>{{ r['message'] or 'No additional message.' }}</small>
+            {% if r['status'] in ['Accepted', 'Completed'] %}
+              <div class="contact-inline">Buyer contact: {{ r['buyer_email'] }}{% if r['buyer_phone'] %} · {{ r['buyer_phone'] }}{% endif %}</div>
+              {% if r['tracking_id'] %}<div class="contact-inline">Tracking: <b>{{ r['tracking_id'] }}</b> · {{ r['shipment_status'] }}{% if r['estimated_delivery_date'] %} · ETA {{ r['estimated_delivery_date'] }}{% endif %}</div>{% endif %}
+            {% endif %}
+          </div>
+          <span class="status status-{{ r['status']|lower }}">{{ r['status'] }}</span>
+          <div class="row-actions">
+            {% if r['status'] != 'Rejected' %}
+              <a class="btn btn-primary btn-small" href="{{ url_for('order_tracking', request_id=r['id']) }}">Track delivery</a>
+            {% endif %}
+            <a class="btn btn-light btn-small" href="{{ url_for('exchange_detail', request_id=r['id']) }}">Exchange</a>
+            {% if r['status'] == 'Pending' %}
+              <form method="post" action="{{ url_for('update_request', request_id=r['id'], action='accept') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="mini-btn" type="submit">Accept</button>
+              </form>
+              <form method="post" action="{{ url_for('update_request', request_id=r['id'], action='reject') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="mini-btn danger-btn" type="submit">Reject</button>
+              </form>
+            {% elif r['status'] == 'Accepted' and not r['supplier_confirmed'] %}
+              <form method="post" action="{{ url_for('update_request', request_id=r['id'], action='complete') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="mini-btn" type="submit">Confirm done</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      {% else %}
+        <p class="muted">No incoming requests yet.</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if user['role'] in ['buyer', 'both'] %}
+    <div class="dash-heading subsection-title">
+      <h2>Your outgoing requests &amp; exchanges</h2>
+      <a class="btn btn-light btn-small" href="{{ url_for('smart_matches') }}">Find smart matches</a>
+    </div>
+    <div class="request-list">
+      {% for r in outgoing %}
+        <div class="request-row">
+          <div>
+            <div class="req-code">{{ r['exchange_code'] }} · {{ r['category'] }}</div>
+            <b><a href="{{ url_for('exchange_detail', request_id=r['id']) }}">{{ r['title'] }}</a></b>
+            <p>{{ r['requested_quantity'] }} {{ r['unit'] }} · {{ r['supplier_business'] }} ({{ r['location'] }})</p>
+            {% if r['status'] in ['Accepted', 'Completed'] %}
+              <div class="contact-inline">Supplier contact: {{ r['supplier_email'] }}{% if r['supplier_phone'] %} · {{ r['supplier_phone'] }}{% endif %}</div>
+              {% if r['tracking_id'] %}<div class="contact-inline">Tracking: <b>{{ r['tracking_id'] }}</b> · <b>{{ r['shipment_status'] }}</b>{% if r['estimated_delivery_date'] %} · ETA {{ r['estimated_delivery_date'] }}{% endif %}{% if r['current_location_label'] %} · {{ r['current_location_label'] }}{% endif %}</div>{% endif %}
+            {% endif %}
+          </div>
+          <span class="status status-{{ r['status']|lower }}">{{ r['status'] }}</span>
+          <div class="row-actions">
+            {% if r['status'] != 'Rejected' %}
+              <a class="btn btn-primary btn-small" href="{{ url_for('order_tracking', request_id=r['id']) }}">Track order</a>
+            {% endif %}
+            <a class="btn btn-light btn-small" href="{{ url_for('exchange_detail', request_id=r['id']) }}">Exchange</a>
+            {% if r['status'] == 'Accepted' and not r['buyer_confirmed'] %}
+              <form method="post" action="{{ url_for('update_request', request_id=r['id'], action='complete') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="mini-btn" type="submit">Confirm received</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      {% else %}
+        <p class="muted">You haven't requested any materials yet. <a href="{{ url_for('marketplace') }}">Explore the marketplace.</a></p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if recent_notifs %}
+    <div class="dash-heading subsection-title">
+      <h2>Recent alerts</h2>
+      <a class="text-link" href="{{ url_for('notifications') }}">View all →</a>
+    </div>
+    <div class="notif-list compact">
+      {% for n in recent_notifs %}
+        <div class="notif-item {% if not n['is_read'] %}unread{% endif %}">
+          <div><b>{{ n['title'] }}</b><p>{{ n['message'] }}</p></div>
+          <small class="muted">{{ n['created_at'][:16] }}</small>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

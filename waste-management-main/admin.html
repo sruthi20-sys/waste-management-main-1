@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Platform moderation &amp; governance</div>
+  <h1>Admin <em>dashboard.</em></h1>
+  <p>Manage users, approve supplier verification badges, review reports, monitor exchanges, and manage categories.</p>
+</section>
+
+<section class="content-section">
+  <div class="kpi-grid six">
+    <div class="kpi-card"><strong>{{ stats['total_users'] }}</strong><span>Users</span></div>
+    <div class="kpi-card"><strong>{{ stats['total_listings'] }}</strong><span>Listings</span></div>
+    <div class="kpi-card"><strong>{{ stats['pending_verifications'] }}</strong><span>Pending verifications</span></div>
+    <div class="kpi-card"><strong>{{ stats['open_reports'] }}</strong><span>Open reports</span></div>
+    <div class="kpi-card"><strong>{{ stats['total_exchanges'] }}</strong><span>Total exchanges</span></div>
+    <div class="kpi-card"><strong>{{ stats['completed_exchanges'] }}</strong><span>Completed</span></div>
+  </div>
+
+  <!-- Supplier Verifications -->
+  <h2 class="subsection-title">Pending supplier verifications ({{ pending_verifications|length }})</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Business</th><th>Email &amp; Location</th><th>Notes</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for u in pending_verifications %}
+          <tr>
+            <td><b>{{ u['business'] }}</b><small>{{ u['name'] }} · {{ u['role']|title }}</small></td>
+            <td>{{ u['email'] }}<small>{{ u['location'] }}</small></td>
+            <td>{{ u['verification_note'] or 'No notes provided.' }}</td>
+            <td class="table-actions">
+              <form method="post" action="{{ url_for('admin_user_action', user_id=u['id']) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="verify">
+                <button class="mini-btn" type="submit">Approve</button>
+              </form>
+              <form method="post" action="{{ url_for('admin_user_action', user_id=u['id']) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="reject_verification">
+                <button class="mini-btn danger-btn" type="submit">Reject</button>
+              </form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">No pending supplier verification requests.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Reported Listings -->
+  <h2 class="subsection-title">Reported listings ({{ stats['open_reports'] }} open)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Listing</th><th>Reason</th><th>Reporter</th><th>Status</th><th>Decision</th></tr></thead>
+      <tbody>
+        {% for r in reports %}
+          <tr>
+            <td><a href="{{ url_for('listing_detail', listing_id=r['listing_id']) }}"><b>{{ r['listing_title'] }}</b></a></td>
+            <td>{{ r['reason'] }}<small>{{ r['details'] }}</small></td>
+            <td>{{ r['reporter_business'] }}</td>
+            <td><span class="status status-{{ r['status']|lower }}">{{ r['status'] }}</span></td>
+            <td>
+              {% if r['status'] == 'Open' %}
+                <form method="post" action="{{ url_for('admin_resolve_report', report_id=r['id']) }}" class="table-actions">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="mini-btn" name="decision" value="Resolved" type="submit">Resolve</button>
+                  <button class="mini-btn danger-btn" name="decision" value="Unlisted" type="submit">Unlist</button>
+                  <button class="btn btn-light btn-small" name="decision" value="Dismissed" type="submit">Dismiss</button>
+                </form>
+              {% else %}
+                <small class="muted">Closed</small>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">No listings have been reported.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Manage Users -->
+  <h2 class="subsection-title">Manage users</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Business / User</th><th>Role</th><th>Verification</th><th>Account</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td><a href="{{ url_for('business_profile', user_id=u['id']) }}"><b>{{ u['business'] }}</b></a><small>{{ u['name'] }} · {{ u['email'] }}</small></td>
+            <td>{{ u['role']|title }}</td>
+            <td><span class="status status-{{ u['verification_status']|lower }}">{{ u['verification_status'] }}</span></td>
+            <td>{{ 'Active' if u['is_active'] else 'Deactivated' }}</td>
+            <td class="table-actions">
+              {% if u['role'] in ['supplier', 'both'] %}
+                {% if u['verification_status'] == 'Verified' %}
+                  <form method="post" action="{{ url_for('admin_user_action', user_id=u['id']) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="revoke_verification">
+                    <button class="btn btn-light btn-small" type="submit">Revoke</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{{ url_for('admin_user_action', user_id=u['id']) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="verify">
+                    <button class="mini-btn" type="submit">Verify</button>
+                  </form>
+                {% endif %}
+              {% endif %}
+              {% if u['role'] != 'admin' %}
+                <form method="post" action="{{ url_for('admin_user_action', user_id=u['id']) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="action" value="toggle_active">
+                  <button class="btn btn-light btn-small" type="submit">{{ 'Deactivate' if u['is_active'] else 'Activate' }}</button>
+                </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Manage Listings -->
+  <h2 class="subsection-title">Manage listings &amp; independent quality verification</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Material</th><th>Supplier</th><th>Qty &amp; Price</th><th>Quality &amp; Verification</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for l in listings %}
+          <tr>
+            <td><a href="{{ url_for('listing_detail', listing_id=l['id']) }}"><b>{{ l['title'] }}</b></a><small>{{ l['category'] }} · {{ l['location'] }}</small></td>
+            <td>{{ l['supplier_business'] }}</td>
+            <td>{{ l['quantity']|round(1) }} {{ l['unit'] }} · ₹{{ "%.2f"|format(l['price']) }}</td>
+            <td>
+              {% if l['quality_score'] is not none %}
+                <b>{{ l['quality_score']|round(0)|int }}/100 ({{ l['computed_grade'] }})</b><br>
+              {% else %}
+                <small class="muted">Not scored</small><br>
+              {% endif %}
+              {% set vl = l['verification_level'] or 'Seller Declared' %}
+              <span class="verif-badge compact {% if vl == 'Independently Verified' %}verif-independent{% elif vl == 'Evidence Supported' %}verif-evidence{% else %}verif-declared{% endif %}">{{ vl }}</span>
+              {% if l['evidence_count'] %}<small class="muted"> · {{ l['evidence_count'] }} photo(s)</small>{% endif %}
+            </td>
+            <td><span class="status status-{{ l['status']|lower }}">{{ l['status'] }}</span></td>
+            <td class="table-actions">
+              {% if l['verification_level'] == 'Independently Verified' %}
+                <form method="post" action="{{ url_for('admin_verify_quality', listing_id=l['id']) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="action" value="revoke">
+                  <button class="btn btn-light btn-small" type="submit">Revoke Q-Verify</button>
+                </form>
+              {% else %}
+                <form method="post" action="{{ url_for('admin_verify_quality', listing_id=l['id']) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="action" value="verify">
+                  <button class="mini-btn" type="submit">Verify Quality</button>
+                </form>
+              {% endif %}
+              <a href="{{ url_for('edit_listing', listing_id=l['id']) }}">Edit</a>
+              <form method="post" action="{{ url_for('delete_listing', listing_id=l['id']) }}" onsubmit="return confirm('Delete or archive this listing?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="link-danger" type="submit">Delete</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Configurable Quality Assessment Criteria -->
+  <h2 class="subsection-title">Configurable quality assessment criteria</h2>
+  <details class="card criteria-admin-details">
+    <summary>Adjust category scoring thresholds (recalculates existing scores on save)</summary>
+    <p class="muted" style="margin:0.5rem 0 1rem;">Where statutory material standards vary or are unavailable, configure practical baseline thresholds per category.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Category</th><th>Purity target %</th><th>Moisture ideal / max %</th><th>Defect ok / max %</th><th>Grades A / B / C</th><th>Save</th></tr></thead>
+        <tbody>
+          {% for qc in quality_criteria_list %}
+            {% set cfg = qc['config'] %}
+            {% set gt = cfg.get('grade_thresholds', {'A': 80, 'B': 60, 'C': 40}) %}
+            {% set fid = 'qc-form-' ~ loop.index %}
+            <tr>
+              <td><b>{{ qc['category'] }}</b>{% if qc['is_custom_threshold'] %}<small class="muted">Customised</small>{% endif %}</td>
+              <td><input form="{{ fid }}" class="qc-inp" type="number" step="0.5" min="1" max="100" name="purity_target_pct" value="{{ cfg.get('purity_target_pct', 95) }}"></td>
+              <td>
+                <input form="{{ fid }}" class="qc-inp" type="number" step="0.5" min="0" max="100" name="moisture_ideal_max_pct" value="{{ cfg.get('moisture_ideal_max_pct', 12) }}"> /
+                <input form="{{ fid }}" class="qc-inp" type="number" step="0.5" min="1" max="100" name="moisture_hard_max_pct" value="{{ cfg.get('moisture_hard_max_pct', 30) }}">
+              </td>
+              <td>
+                <input form="{{ fid }}" class="qc-inp" type="number" step="0.5" min="0" max="100" name="defect_max_ok_pct" value="{{ cfg.get('defect_max_ok_pct', 5) }}"> /
+                <input form="{{ fid }}" class="qc-inp" type="number" step="0.5" min="1" max="100" name="defect_hard_max_pct" value="{{ cfg.get('defect_hard_max_pct', 30) }}">
+              </td>
+              <td>
+                <input form="{{ fid }}" class="qc-inp sm" type="number" min="1" max="100" name="grade_a" value="{{ gt.get('A', 80) }}"> /
+                <input form="{{ fid }}" class="qc-inp sm" type="number" min="1" max="100" name="grade_b" value="{{ gt.get('B', 60) }}"> /
+                <input form="{{ fid }}" class="qc-inp sm" type="number" min="1" max="100" name="grade_c" value="{{ gt.get('C', 40) }}">
+              </td>
+              <td>
+                <form id="{{ fid }}" method="post" action="{{ url_for('admin_update_quality_criteria', category=qc['category']) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="mini-btn" type="submit">Update</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <!-- Monitor Exchanges -->
+  <h2 class="subsection-title">Monitor exchanges</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Exchange ID</th><th>Material</th><th>Supplier → Buyer</th><th>Qty</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        {% for ex in exchanges %}
+          <tr>
+            <td><b>{{ ex['exchange_code'] }}</b></td>
+            <td>{{ ex['title'] }}</td>
+            <td>{{ ex['supplier_business'] }} → {{ ex['buyer_business'] }}</td>
+            <td>{{ ex['requested_quantity']|round(2) }} {{ ex['unit'] }}</td>
+            <td><span class="status status-{{ ex['status']|lower }}">{{ ex['status'] }}</span></td>
+            <td><a href="{{ url_for('exchange_detail', request_id=ex['id']) }}">Inspect</a></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="muted">No exchanges yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Manage Categories -->
+  <h2 class="subsection-title">Manage material categories</h2>
+  <div class="admin-cat-grid">
+    <form method="post" action="{{ url_for('admin_add_category') }}" class="card form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <h3>Add category</h3>
+      <label>Category name <input name="name" required placeholder="e.g. Ceramics"></label>
+      <label>Icon symbol <input name="icon" maxlength="2" value="◈"></label>
+      <label>Description <input name="description" placeholder="Short description"></label>
+      <button class="btn btn-primary btn-small" type="submit">Add category</button>
+    </form>
+    <div class="card">
+      <h3>Existing categories ({{ categories|length }})</h3>
+      <div class="cat-admin-list">
+        {% for c in categories %}
+          <div class="cat-admin-row">
+            <div><span>{{ c['icon'] }}</span> <b>{{ c['name'] }}</b> <small class="muted">{{ c['description'] }}</small></div>
+            <form method="post" action="{{ url_for('admin_delete_category', cat_id=c['id']) }}" onsubmit="return confirm('Delete category {{ c['name'] }}?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="link-danger" type="submit">Delete</button>
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

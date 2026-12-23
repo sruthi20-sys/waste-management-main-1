@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Smart Matching{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Transparent rule-based recommendations</div>
+  <h1>Smart <em>material matching.</em></h1>
+  <p>Enter what your business needs. Every recommendation explains exactly why it matched—no black-box AI or fake scores.</p>
+</section>
+
+<section class="content-section">
+  <form class="filter-panel" method="get" action="{{ url_for('smart_matches') }}">
+    <input type="hidden" name="custom" value="1">
+    <div class="cat-check-group">
+      <label class="group-label">Preferred categories</label>
+      <div class="chip-grid">
+        {% for c in categories %}
+          <label class="cat-chip">
+            <input type="checkbox" name="categories" value="{{ c['name'] }}" {% if c['name'] in selected_cats %}checked{% endif %}>
+            <span>{{ c['icon'] }} {{ c['name'] }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="filter-grid secondary">
+      <label class="compact-label">Minimum quantity
+        <input type="number" step="0.01" min="0" name="min_qty" value="{{ min_qty }}" placeholder="e.g. 100">
+      </label>
+      <label class="compact-label">Max price per unit (₹)
+        <input type="number" step="0.01" min="0" name="max_price" value="{{ max_price }}" placeholder="e.g. 50">
+      </label>
+      <label class="compact-label">Max distance (km)
+        <input type="number" step="1" min="1" name="max_radius_km" value="{{ max_radius }}" placeholder="e.g. 100">
+      </label>
+      <label class="compact-label">Quality keyword
+        <input name="quality" value="{{ quality_kw }}" placeholder="e.g. clean, sorted, dry">
+      </label>
+    </div>
+    <div class="filter-actions">
+      <span class="muted">
+        {% if has_coords %}
+          Using your saved coordinates for real Haversine distances.
+        {% else %}
+          <a href="{{ url_for('profile') }}">Add coordinates in Profile</a> to include distance in matching.
+        {% endif %}
+      </span>
+      <button class="btn btn-primary btn-small" type="submit">Update matches</button>
+    </div>
+  </form>
+
+  <div class="match-explain-bar">
+    <b>Scoring weights (total 100):</b>
+    <span>Category (30)</span>
+    <span>Availability (15)</span>
+    <span>Quantity fit (15)</span>
+    <span>Price fit (15)</span>
+    <span>Distance/location (15)</span>
+    <span>Quality &amp; verification (10)</span>
+  </div>
+
+  <div class="match-list">
+    {% for item in results %}
+      <article class="match-card">
+        <div class="match-score-col">
+          <div class="score-ring">{{ item['match_score'] }}<small>%</small></div>
+          <span class="muted">match</span>
+        </div>
+        <div class="match-body">
+          <div class="card-meta">
+            <span class="cat-inline">{{ item['category'] }}</span>
+            <span>{{ item['location'] }}{% if item['distance_km'] is not none %} · <b>{{ item['distance_km'] }} km</b>{% endif %}</span>
+            {% if item['supplier_verified'] == 'Verified' %}<span class="verified-chip">✓ Verified</span>{% endif %}
+          </div>
+          <h3><a href="{{ url_for('listing_detail', listing_id=item['id']) }}">{{ item['title'] }}</a></h3>
+          <p>{{ item['description']|truncate(130) }}</p>
+          <ul class="reason-list">
+            {% for reason in item['match_reasons'] %}
+              <li>✓ {{ reason }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+        <div class="match-side">
+          <b>{{ item['quantity']|round(1) }} {{ item['unit'] }}</b>
+          <small>{% if item['price'] %}₹{{ "%.2f"|format(item['price']) }}/{{ item['unit'] }}{% else %}Free / negotiable{% endif %}</small>
+          <a class="btn btn-primary btn-small" href="{{ url_for('listing_detail', listing_id=item['id']) }}">View &amp; request</a>
+        </div>
+      </article>
+    {% else %}
+      <div class="empty-state">No available listings match your current radius or filters. Try expanding the distance limit.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

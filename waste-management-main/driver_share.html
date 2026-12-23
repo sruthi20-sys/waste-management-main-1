@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Delivery Partner Location Share{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Authorized delivery partner</div>
+  <h1>Share shipment <em>location.</em></h1>
+  <p>Tracking ID <b>{{ shipment['tracking_id'] }}</b> · Order <b>{{ order_info['exchange_code'] }}</b></p>
+</section>
+
+<section class="form-card" style="max-width:560px;">
+  <div class="detail-dl compact-dl" style="margin-bottom:1.2rem;">
+    <dt>Material</dt><dd>{{ order_info['title'] }} ({{ order_info['category'] }})</dd>
+    <dt>Destination area</dt><dd>{{ shipment['delivery_location'] or 'Confirmed with seller' }}</dd>
+    <dt>Current status</dt><dd id="drv-status"><b>{{ shipment['current_status'] }}</b></dd>
+  </div>
+
+  <p class="muted" style="font-size:0.86rem;">
+    For privacy, this link displays only the shipment ID and destination city. Live GPS updates stop immediately when the order is marked <b>Delivered</b> or the seller disables sharing.
+  </p>
+
+  <div class="form">
+    <label class="checkbox-inline small-check">
+      <input type="checkbox" id="drv-consent">
+      I consent to share my current GPS location for this delivery only.
+    </label>
+
+    <label>Update shipment status (optional)
+      <select id="drv-new-status">
+        <option value="">Keep current ({{ shipment['current_status'] }})</option>
+        {% for st in tracking_statuses %}
+          <option value="{{ st }}">{{ st }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>Checkpoint note (optional)
+      <input id="drv-note" placeholder="e.g. Departed toll plaza, arriving in 30 min">
+    </label>
+
+    <button type="button" class="btn btn-primary full" onclick="sendDriverGps()">Send real GPS location now</button>
+    <button type="button" class="btn btn-light full" id="drv-watch-btn" onclick="toggleDriverWatch()">Start live GPS tracking</button>
+    <p id="drv-feedback" class="muted" style="margin:0.4rem 0 0; font-size:0.86rem;"></p>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const DRIVER_API_URL = {{ url_for('driver_push_location', token=token)|tojson }};
+let watchId = null;
+
+function sendPayload(lat, lng) {
+  const fb = document.getElementById('drv-feedback');
+  const status = document.getElementById('drv-new-status').value;
+  const note = document.getElementById('drv-note').value;
+  fetch(DRIVER_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      latitude: lat,
+      longitude: lng,
+      status,
+      note,
+      location_label: `Driver GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+    })
+  })
+  .then(async res => ({ ok: res.ok, data: await res.json() }))
+  .then(({ ok, data }) => {
+    if (!ok) {
+      fb.textContent = data.error || 'Could not update location.';
+      if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+      return;
+    }
+    if (data.delivered) {
+      fb.textContent = 'Order marked Delivered! Live location sharing has been stopped.';
+      document.getElementById('drv-status').innerHTML = '<b>Delivered</b>';
+      if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    } else {
+      fb.textContent = `Updated live GPS at ${new Date().toLocaleTimeString()} (${lat.toFixed(4)}, ${lng.toFixed(4)}).`;
+    }
+  })
+  .catch(() => { fb.textContent = 'Network error sending GPS update.'; });
+}
+
+function sendDriverGps() {
+  const fb = document.getElementById('drv-feedback');
+  if (!document.getElementById('drv-consent').checked) {
+    fb.textContent = 'Please tick the consent box before sharing your location.';
+    return;
+  }
+  if (!navigator.geolocation) {
+    fb.textContent = 'Geolocation is not supported on this device.';
+    return;
+  }
+  fb.textContent = 'Getting GPS fix…';
+  navigator.geolocation.getCurrentPosition(
+    pos => sendPayload(pos.coords.latitude, pos.coords.longitude),
+    err => { fb.textContent = `GPS error: ${err.message}`; },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+function toggleDriverWatch() {
+  const btn = document.getElementById('drv-watch-btn');
+  const fb = document.getElementById('drv-feedback');
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    btn.textContent = 'Start live GPS tracking';
+    fb.textContent = 'Live GPS tracking paused.';
+    return;
+  }
+  if (!document.getElementById('drv-consent').checked) {
+    fb.textContent = 'Please tick the consent box before starting live GPS tracking.';
+    return;
+  }
+  if (!navigator.geolocation) {
+    fb.textContent = 'Geolocation is not supported on this device.';
+    return;
+  }
+  watchId = navigator.geolocation.watchPosition(
+    pos => sendPayload(pos.coords.latitude, pos.coords.longitude),
+    err => { fb.textContent = `GPS error: ${err.message}`; },
+    { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+  );
+  btn.textContent = 'Stop live GPS tracking';
+  fb.textContent = 'Live GPS tracking active. Keep this page open while in transit.';
+}
+</script>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+  <div class="eyebrow">Activity feed</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>Your <em>notifications.</em></h1>
+      <p>Updates on new material matches, requests, exchange milestones, and saved listings.</p>
+    </div>
+    {% if items %}
+      <form method="post" action="{{ url_for('read_all_notifications') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-light btn-small" type="submit">Mark all read</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="content-section">
+  <div class="notif-list">
+    {% for n in items %}
+      <div class="notif-item {% if not n['is_read'] %}unread{% endif %}">
+        <div>
+          <span class="notif-kind">{{ n['kind']|title }}</span>
+          <b>{{ n['title'] }}</b>
+          <p>{{ n['message'] }}</p>
+          <small class="muted">{{ n['created_at'][:16] }}</small>
+        </div>
+        <form method="post" action="{{ url_for('read_notification', notif_id=n['id']) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-light btn-small" type="submit">{{ 'Open' if n['link'] else 'Mark read' }}</button>
+        </form>
+      </div>
+    {% else %}
+      <div class="empty-state">You're all caught up—no notifications yet.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

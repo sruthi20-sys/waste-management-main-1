@@ -1,0 +1,342 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit listing' if listing else 'Add material' }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+{% endblock %}
+{% block content %}
+<section class="page-hero compact">
+    <div class="eyebrow">{{ 'Update listing' if listing else 'Share a resource' }}</div>
+    <h1>{{ 'Edit your' if listing else 'Publish a' }} <em>listing.</em></h1>
+    <p>Provide accurate material details, photo, and optional pickup coordinates so nearby buyers can find you.</p>
+</section>
+
+<section class="form-card">
+    <form method="post" enctype="multipart/form-data" class="form two-col">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <label class="span-two">Material name
+            <input name="title" required value="{{ listing['title'] if listing else '' }}"
+                placeholder="e.g. Cotton fabric offcuts">
+        </label>
+
+        <label>Category
+            <select name="category" id="category-select" required>
+                <option value="">Choose category</option>
+                {% for c in categories %}
+                <option value="{{ c['name'] }}" {% if listing and listing['category']==c['name'] %}selected{% endif %}>
+                    {{ c['name'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>Availability status
+            <select name="status">
+                {% for s in statuses %}
+                <option value="{{ s }}" {% if (listing and listing['status']==s) or (not listing and s=='Available' )
+                    %}selected{% endif %}>{{ s }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>Available quantity
+            <input type="number" name="quantity" min="0.01" step="0.01" required
+                value="{{ listing['quantity'] if listing else '' }}">
+        </label>
+
+        <label>Unit
+            <select name="unit" required>
+                {% for u in units %}
+                <option value="{{ u }}" {% if listing and listing['unit']==u %}selected{% endif %}>{{ u }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>Indicative price per unit (₹)
+            <input type="number" name="price" min="0" step="0.01" value="{{ listing['price'] if listing else 0 }}">
+        </label>
+
+        <label>Material image (PNG/JPG/WebP, max 4 MB)
+            <input type="file" name="image" accept=".png,.jpg,.jpeg,.webp">
+        </label>
+
+        {% if listing and listing['image_filename'] %}
+        <div class="span-two current-img-preview">
+            <img src="{{ url_for('static', filename='uploads/' ~ listing['image_filename']) }}" alt="Current image">
+            <small class="muted">Upload a new file above to replace the current image.</small>
+        </div>
+        {% endif %}
+
+        <label class="span-two">Quality / condition
+            <input name="quality" required value="{{ listing['quality'] if listing else '' }}"
+                placeholder="e.g. Clean, dry, sorted; grade to be verified">
+        </label>
+
+        <label class="span-two">Pickup location (City / industrial area)
+            <input name="location" required
+                value="{{ listing['location'] if listing else (user['location'] if user else '') }}"
+                placeholder="e.g. Visakhapatnam">
+        </label>
+
+        <div class="span-two map-picker-box">
+            <div class="map-picker-head">
+                <b>Pin exact pickup coordinates (optional, enables real distance matching)</b>
+                <button type="button" class="btn btn-light btn-small" onclick="clearCoords()">Clear pin</button>
+            </div>
+            <div id="picker-map" class="leaflet-box small"></div>
+            <div class="form-row-2">
+                <label>Latitude
+                    <input type="number" step="0.000001" id="lat-input" name="latitude"
+                        value="{{ listing['latitude'] if (listing and listing['latitude'] is not none) else (user['latitude'] if (not listing and user and user['latitude'] is not none) else '') }}"
+                        placeholder="Click map or enter">
+                </label>
+                <label>Longitude
+                    <input type="number" step="0.000001" id="lng-input" name="longitude"
+                        value="{{ listing['longitude'] if (listing and listing['longitude'] is not none) else (user['longitude'] if (not listing and user and user['longitude'] is not none) else '') }}"
+                        placeholder="Click map or enter">
+                </label>
+            </div>
+        </div>
+
+        <label class="span-two">Description
+            <textarea name="description" rows="4" required
+                placeholder="Describe composition, dimensions, packaging, known limitations…">{{ listing['description'] if listing else '' }}</textarea>
+        </label>
+
+        <!-- Product Quality Details Section -->
+        <div class="span-two quality-form-section">
+            <div class="quality-form-head">
+                <div>
+                    <div class="eyebrow">Optional · builds buyer trust</div>
+                    <h3>Product Quality Details</h3>
+                </div>
+                <span class="verif-badge verif-declared" title="Default status until evidence photos or independent admin review are added">
+                    {{ quality_report['verification_level'] if quality_report else 'Seller Declared' }}
+                </span>
+            </div>
+            <p class="muted" id="quality-cat-note">Select a material category above to show relevant measurement fields and checks.</p>
+
+            <!-- Dynamic relevant measurement fields -->
+            <div class="quality-grid" id="quality-measurements-grid">
+                {% for field_key, meta in measurement_meta.items() %}
+                <label class="q-field" data-q-measure="{{ field_key }}">
+                    {{ meta['label'] }} ({{ meta['unit'] }})
+                    <input type="number" name="q_{{ field_key }}" min="{{ meta['min'] }}" step="{{ meta['step'] }}"
+                        value="{{ quality_report[field_key] if (quality_report and quality_report.get(field_key) is not none) else '' }}"
+                        placeholder="{{ meta['placeholder'] }}">
+                </label>
+                {% endfor %}
+            </div>
+
+            <!-- Relevant quality percentage & condition fields -->
+            <div class="quality-grid">
+                <label class="q-field" data-q-qual="colour_appearance">
+                    Colour &amp; appearance
+                    <input name="q_colour_appearance"
+                        value="{{ quality_report['colour_appearance'] if quality_report else '' }}"
+                        placeholder="e.g. Natural brown, uniform">
+                </label>
+                <label class="q-field" data-q-qual="moisture_pct">
+                    Moisture (%)
+                    <input type="number" name="q_moisture_pct" min="0" max="100" step="0.1"
+                        value="{{ quality_report['moisture_pct'] if (quality_report and quality_report.get('moisture_pct') is not none) else '' }}"
+                        placeholder="0–100">
+                </label>
+                <label class="q-field" data-q-qual="purity_pct">
+                    Purity (%)
+                    <input type="number" name="q_purity_pct" min="0" max="100" step="0.1"
+                        value="{{ quality_report['purity_pct'] if (quality_report and quality_report.get('purity_pct') is not none) else '' }}"
+                        placeholder="0–100">
+                </label>
+                <label class="q-field" data-q-qual="defect_pct">
+                    Defect (%)
+                    <input type="number" name="q_defect_pct" min="0" max="100" step="0.1"
+                        value="{{ quality_report['defect_pct'] if (quality_report and quality_report.get('defect_pct') is not none) else '' }}"
+                        placeholder="0–100">
+                </label>
+                <label class="q-field" data-q-qual="condition">
+                    Product condition
+                    <select name="q_condition">
+                        <option value="">Select condition</option>
+                        {% for cond in quality_conditions %}
+                        <option value="{{ cond }}" {% if quality_report and quality_report.get('condition')==cond %}selected{% endif %}>{{ cond }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="q-field" data-q-qual="declared_grade">
+                    Seller-declared grade
+                    <select name="q_declared_grade">
+                        <option value="">Auto / not declared</option>
+                        {% for g in quality_grades %}
+                        <option value="{{ g }}" {% if quality_report and quality_report.get('declared_grade')==g %}selected{% endif %}>Grade {{ g }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+
+            <!-- Category-specific checks container (populated dynamically for e.g. Coconut, Textile, Plastic, etc.) -->
+            <div id="category-checks-wrap" hidden>
+                <h4 class="q-subhead" id="category-checks-title">Category-specific checks</h4>
+                <div class="quality-grid" id="category-checks-grid"></div>
+            </div>
+
+            <!-- Quality Evidence photo upload -->
+            <div class="quality-evidence-upload">
+                <h4 class="q-subhead">Product Quality Evidence (optional)</h4>
+                <p class="muted">Upload extra photos showing physical condition, scale/dimensions, or moisture/defect checks. Adding evidence upgrades verification from <b>Seller Declared</b> to <b>Evidence Supported</b>. Only platform admins can assign <b>Independently Verified</b>.</p>
+                <div class="quality-grid">
+                    <label>Evidence photos (PNG/JPG/WebP, multiple allowed)
+                        <input type="file" name="evidence_images" accept=".png,.jpg,.jpeg,.webp" multiple>
+                    </label>
+                    <label>Evidence type
+                        <select name="evidence_type">
+                            {% for et in evidence_types %}
+                            <option value="{{ et }}">{{ et }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="q-span-full">Caption / measurement note (optional)
+                        <input name="evidence_caption" placeholder="e.g. Close-up with measuring tape showing shell thickness">
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="span-two form-actions">
+            <a class="btn btn-light"
+                href="{{ url_for('listing_detail', listing_id=listing['id']) if listing else url_for('marketplace') }}">Cancel</a>
+            <button class="btn btn-primary" type="submit">{{ 'Save changes' if listing else 'Publish listing →'
+                }}</button>
+        </div>
+    </form>
+
+    {% if listing and quality_report and quality_report['evidence'] %}
+    <div class="existing-evidence-box">
+        <h4>Uploaded quality evidence ({{ quality_report['evidence']|length }})</h4>
+        <div class="evidence-grid">
+            {% for ev in quality_report['evidence'] %}
+            <div class="evidence-card">
+                <a href="{{ url_for('static', filename='uploads/' ~ ev['image_filename']) }}" target="_blank" rel="noopener">
+                    <img src="{{ url_for('static', filename='uploads/' ~ ev['image_filename']) }}" alt="{{ ev['evidence_type'] }}">
+                </a>
+                <div class="evidence-meta">
+                    <span class="ev-type">{{ ev['evidence_type'] }}</span>
+                    {% if ev['caption'] %}<small>{{ ev['caption'] }}</small>{% endif %}
+                    <form method="post" action="{{ url_for('delete_quality_evidence', listing_id=listing['id'], evidence_id=ev['id']) }}" onsubmit="return confirm('Remove this evidence photo?')">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit" class="link-danger">Remove</button>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+    const latInput = document.getElementById('lat-input');
+    const lngInput = document.getElementById('lng-input');
+    const initLat = parseFloat(latInput.value);
+    const initLng = parseFloat(lngInput.value);
+    const hasInit = !Number.isNaN(initLat) && !Number.isNaN(initLng);
+    const map = L.map('picker-map').setView(hasInit ? [initLat, initLng] : [17.6868, 83.2185], hasInit ? 12 : 9);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    let marker = hasInit ? L.marker([initLat, initLng]).addTo(map) : null;
+
+    map.on('click', (e) => {
+        const { lat, lng } = e.latlng;
+        latInput.value = lat.toFixed(6);
+        lngInput.value = lng.toFixed(6);
+        if (marker) marker.setLatLng([lat, lng]);
+        else marker = L.marker([lat, lng]).addTo(map);
+    });
+
+    function clearCoords() {
+        latInput.value = '';
+        lngInput.value = '';
+        if (marker) { map.removeLayer(marker); marker = null; }
+    }
+
+    // Dynamic Product Quality Details fields based on selected material category
+    const QUALITY_SPECS = {{ quality_specs|tojson }};
+    const SAVED_CHECKS = {{ (quality_report['checks'] if quality_report else {})|tojson }};
+    const catSelect = document.getElementById('category-select');
+    const noteEl = document.getElementById('quality-cat-note');
+    const checksWrap = document.getElementById('category-checks-wrap');
+    const checksTitle = document.getElementById('category-checks-title');
+    const checksGrid = document.getElementById('category-checks-grid');
+
+    function syncQualityFields() {
+        const cat = catSelect.value || 'Other';
+        const spec = QUALITY_SPECS[cat] || QUALITY_SPECS['Other'];
+
+        if (catSelect.value) {
+            noteEl.textContent = spec.note || 'Enter available product measurements and condition details to generate an automatic quality score.';
+        } else {
+            noteEl.textContent = 'Select a material category above to show only the relevant measurement fields and category-specific checks.';
+        }
+
+        document.querySelectorAll('[data-q-measure]').forEach((el) => {
+            const key = el.getAttribute('data-q-measure');
+            const show = spec.measurements.includes(key);
+            el.hidden = !show;
+        });
+
+        document.querySelectorAll('[data-q-qual]').forEach((el) => {
+            const key = el.getAttribute('data-q-qual');
+            const show = spec.quality_fields.includes(key);
+            el.hidden = !show;
+        });
+
+        checksGrid.innerHTML = '';
+        const checks = spec.checks || [];
+        if (checks.length > 0 && catSelect.value) {
+            checksWrap.hidden = false;
+            checksTitle.textContent = `${cat}-specific quality checks`;
+            checks.forEach((chk) => {
+                const label = document.createElement('label');
+                label.className = 'q-field';
+                label.textContent = chk.label;
+                const savedVal = SAVED_CHECKS[chk.key] !== undefined ? String(SAVED_CHECKS[chk.key]) : '';
+
+                if (chk.type === 'select') {
+                    const sel = document.createElement('select');
+                    sel.name = `q_check_${chk.key}`;
+                    const blank = document.createElement('option');
+                    blank.value = '';
+                    blank.textContent = 'Select option';
+                    sel.appendChild(blank);
+                    (chk.options || []).forEach((opt) => {
+                        const o = document.createElement('option');
+                        o.value = opt;
+                        o.textContent = opt;
+                        if (savedVal === opt) o.selected = true;
+                        sel.appendChild(o);
+                    });
+                    label.appendChild(sel);
+                } else {
+                    const inp = document.createElement('input');
+                    inp.type = chk.type || 'text';
+                    inp.name = `q_check_${chk.key}`;
+                    if (chk.type === 'number') { inp.min = '0'; inp.step = '0.1'; }
+                    inp.placeholder = chk.placeholder || '';
+                    inp.value = savedVal;
+                    label.appendChild(inp);
+                }
+                checksGrid.appendChild(label);
+            });
+        } else {
+            checksWrap.hidden = true;
+        }
+    }
+
+    catSelect.addEventListener('change', syncQualityFields);
+    syncQualityFields();
+</script>
+{% endblock %}

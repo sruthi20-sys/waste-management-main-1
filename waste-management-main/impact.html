@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Environmental Impact{% endblock %}
+{% block content %}
+<section class="page-hero">
+  <div class="eyebrow">Measure what moves</div>
+  <div class="dash-hero-row">
+    <div>
+      <h1>Environmental <em>impact.</em></h1>
+      <p>Track completed circular exchanges, participating businesses, category breakdowns, and transparent trends.</p>
+    </div>
+    <div class="dash-hero-actions no-print">
+      <a class="btn btn-light btn-small" href="{{ url_for('impact_export') }}">Export CSV</a>
+      <button class="btn btn-primary btn-small" type="button" onclick="window.print()">Print report</button>
+    </div>
+  </div>
+</section>
+
+<section class="content-section">
+  <div class="kpi-grid">
+    <div class="kpi-card"><strong>{{ metrics['exchanges'] }}</strong><span>Completed exchanges</span></div>
+    <div class="kpi-card"><strong>{{ "%.2f"|format(metrics['est_kg_diverted']) }} kg</strong><span>Estimated waste diverted (weight units)*</span></div>
+    <div class="kpi-card"><strong>{{ metrics['business_count'] }}</strong><span>Participating businesses</span></div>
+    <div class="kpi-card"><strong>{{ metrics['listing_count'] }}</strong><span>Active reusable listings</span></div>
+  </div>
+
+  <!-- Documented Calculation Assumptions -->
+  <div class="impact-note">
+    <b>Methodology &amp; transparent calculation assumptions</b>
+    <ul>
+      <li><strong>Weight-based diversion (*):</strong> Sums only completed exchanges recorded in mass units (<code>kg</code> × 1 and <code>tonnes</code> × 1000). Non-weight units (litres, pieces, metres, boxes) are <em>never</em> converted or added into kg.</li>
+      <li><strong>Unit integrity:</strong> Activity totals are reported per unit below so heterogeneous units are never misrepresented.</li>
+      <li><strong>No fabricated carbon claims:</strong> Waste2Worth does not invent CO₂ savings without verified material lifecycle emission factors and baseline landfill data.</li>
+      {% if metrics['non_weight_units'] %}
+        <li><strong>Non-weight completed exchanges (reported separately):</strong> {{ metrics['non_weight_units']|join(', ') }}.</li>
+      {% endif %}
+    </ul>
+  </div>
+
+  <!-- Interactive Chart.js Analytics -->
+  <div class="charts-grid">
+    <div class="card chart-card">
+      <h3>Active &amp; completed materials by category</h3>
+      <canvas id="categoryChart" height="230"></canvas>
+    </div>
+    <div class="card chart-card">
+      <div class="chart-head">
+        <h3>Completed exchange trend</h3>
+        <div class="chart-tabs">
+          <button type="button" class="tab-btn active" id="btn-monthly" onclick="switchTrend('monthly')">Monthly</button>
+          <button type="button" class="tab-btn" id="btn-yearly" onclick="switchTrend('yearly')">Yearly</button>
+        </div>
+      </div>
+      <canvas id="trendChart" height="230"></canvas>
+    </div>
+  </div>
+
+  <div class="impact-tables-grid">
+    <div class="card">
+      <h3>Completed totals by unit</h3>
+      <table>
+        <thead><tr><th>Unit</th><th>Exchanges</th><th>Total quantity</th></tr></thead>
+        <tbody>
+          {% for row in metrics['by_unit'] %}
+            <tr><td><b>{{ row['unit'] }}</b></td><td>{{ row['exchanges'] }}</td><td>{{ "%.2f"|format(row['amount']) }} {{ row['unit'] }}</td></tr>
+          {% else %}
+            <tr><td colspan="3" class="muted">No completed exchanges yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Completed totals by category &amp; unit</h3>
+      <table>
+        <thead><tr><th>Category</th><th>Exchanges</th><th>Quantity</th></tr></thead>
+        <tbody>
+          {% for row in metrics['categories'] %}
+            <tr><td><b>{{ row['category'] }}</b></td><td>{{ row['exchanges'] }}</td><td>{{ "%.2f"|format(row['amount']) }} {{ row['unit'] }}</td></tr>
+          {% else %}
+            <tr><td colspan="3" class="muted">Completed exchanges will populate this breakdown.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+<script>
+const catCompleted = {{ metrics['cat_chart']|tojson }};
+const catActive = {{ metrics['active_by_cat']|tojson }};
+const monthlyData = {{ metrics['monthly']|tojson }};
+const yearlyData = {{ metrics['yearly']|tojson }};
+
+const catLabels = Array.from(new Set([...catActive.map(x => x.category), ...catCompleted.map(x => x.category)]));
+const activeMap = Object.fromEntries(catActive.map(x => [x.category, x.count]));
+const compMap = Object.fromEntries(catCompleted.map(x => [x.category, x.exchanges]));
+
+if (typeof Chart !== 'undefined') {
+  new Chart(document.getElementById('categoryChart'), {
+    type: 'bar',
+    data: {
+      labels: catLabels.length ? catLabels : ['No listings yet'],
+      datasets: [
+        { label: 'Active listings', data: catLabels.length ? catLabels.map(l => activeMap[l] || 0) : [0], backgroundColor: '#7ca682', borderRadius: 6 },
+        { label: 'Completed exchanges', data: catLabels.length ? catLabels.map(l => compMap[l] || 0) : [0], backgroundColor: '#184d35', borderRadius: 6 }
+      ]
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+  });
+
+  let trendChart = null;
+  function renderTrend(mode) {
+    const src = mode === 'yearly' ? yearlyData : monthlyData;
+    const labels = src.length ? src.map(x => x.period) : ['No completed data yet'];
+    const values = src.length ? src.map(x => x.weight_kg || 0) : [0];
+    const counts = src.length ? src.map(x => x.exchanges || 0) : [0];
+    if (trendChart) trendChart.destroy();
+    trendChart = new Chart(document.getElementById('trendChart'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          { label: 'Est. diverted (kg)', data: values, borderColor: '#184d35', backgroundColor: 'rgba(24,77,53,0.12)', fill: true, tension: 0.3 },
+          { label: 'Completed exchanges', data: counts, borderColor: '#7ca682', borderDash: [4, 4], tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true } } }
+    });
+  }
+  window.switchTrend = function(mode) {
+    document.getElementById('btn-monthly').classList.toggle('active', mode === 'monthly');
+    document.getElementById('btn-yearly').classList.toggle('active', mode === 'yearly');
+    renderTrend(mode);
+  };
+  renderTrend('monthly');
+}
+</script>
+{% endblock %}

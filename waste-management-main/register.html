@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<section class="auth-layout">
+  <div class="auth-aside">
+    <div class="eyebrow light-eyebrow">Join the circular network</div>
+    <h1>Good materials<br>find new <em>purpose.</em></h1>
+    <p>Create a free business account to share surplus resources, discover nearby suppliers, and track completed exchanges.</p>
+    <div class="auth-decoration">↻</div>
+  </div>
+  <div class="auth-panel">
+    <div class="eyebrow">Get started</div>
+    <h2>Create your account</h2>
+    <form method="post" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Your name <input name="name" required autocomplete="name"></label>
+      <label>Business / organisation <input name="business" required></label>
+      <label>Business location (city / area) <input name="location" required placeholder="e.g. Visakhapatnam"></label>
+      <label>Phone (optional, shown after request accepted) <input name="phone" placeholder="+91 …"></label>
+      <label>Email address <input type="email" name="email" required autocomplete="email"></label>
+      <label>Password (min 6 characters) <input type="password" name="password" minlength="6" required autocomplete="new-password"></label>
+      <label>How will you use Waste2Worth?
+        <select name="role" required>
+          <option value="">Choose account type</option>
+          <option value="supplier">Supplier – list surplus materials</option>
+          <option value="buyer">Buyer – find reusable materials</option>
+          <option value="both">Both – supply and buy</option>
+        </select>
+      </label>
+      <button class="btn btn-primary full" type="submit">Create account →</button>
+    </form>
+    <p class="auth-switch">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+  </div>
+</section>
+{% endblock %}
